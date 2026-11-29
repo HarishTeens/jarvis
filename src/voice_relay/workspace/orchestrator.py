@@ -42,6 +42,8 @@ READ_CHARS = 9000
 LISTED = 30
 LOG_KEPT = 200
 PLAIN_CHARS = 400
+RECAP_LINES = 40  # of the saved chat, for an agent that starts with no memory of it
+RECAP_CHARS = 500  # for each line
 CONTEXT_HEAD = "[Context added by the workspace orchestrator, not the operator's words]"
 
 
@@ -95,16 +97,39 @@ def transcript(messages: list[dict[str, Any]], chars: int = READ_CHARS) -> str:
     return "\n\n".join([lines[0], *gap, *kept])
 
 
+def saved(path: Path) -> list[dict[str, Any]]:
+    """The chat kept in the file; empty when there is none or it cannot be read."""
+    try:
+        lines = json.loads(path.read_text(encoding="utf-8"))
+        return [line for line in lines if {"id", "who", "text"} <= line.keys()][-LOG_KEPT:]
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, TypeError, AttributeError) as error:
+        logger.warning("workspace: the saved chat was not read: {}", type(error).__name__)
+        return []
+
+
+def recap(lines: list[dict[str, Any]]) -> str:
+    """The newest chat lines as a record. No line can open or close a block of the message."""
+    return "\n".join(
+        f"{line['who']}: {clip(line['text'], RECAP_CHARS)}".replace("<", "(")
+        for line in lines[-RECAP_LINES:]
+    )
+
+
 class Orchestrator:
     def __init__(
         self,
         hub: Hub,
         brain: Callable[[Orchestrator], Awaitable[Brain]],
         boards: Boards | None = None,
+        chat: Path | None = None,  # where the chat is kept between runs
     ) -> None:
         self.hub = hub
         self.boards = boards or Boards(hub, settings.CONFIG_DIR / "boards")
-        self.log: list[dict[str, Any]] = []
+        self._chat = chat
+        self.log: list[dict[str, Any]] = saved(chat) if chat else []
+        self._unheard: set[str] = set()  # chat lines that no turn has taken yet
         self.busy = False
         self.voice: Speech | None = None  # set while a voice client is connected
         self._epoch: int | None = None  # of the speech, when the turn that runs now began
@@ -131,7 +156,9 @@ class Orchestrator:
         uid = f"u{self._count}"
         self._words[uid] = text
         self._operator.append(uid)
-        await self._note("operator", text)
+        line_id = str(uuid.uuid4())
+        self._unheard.add(line_id)
+        await self._note("operator", text, line_id)
         self._wake()
 
     def typed(self, tab_id: str, text: str) -> None:
@@ -178,6 +205,7 @@ class Orchestrator:
 
     async def _run(self) -> None:
         while self._operator or self._events:
+            earlier = [line for line in self.log if line["id"] not in self._unheard]
             message, by_operator = self._next()
             self._by_operator, self._spoke = by_operator, False
             self._epoch = self.voice.epoch if self.voice else None
@@ -185,6 +213,8 @@ class Orchestrator:
             try:
                 if self._brain is None:
                     self._brain = await self._make_brain(self)
+                    if earlier:  # after a restart or a failure
+                        message = f"<earlier>\n{recap(earlier)}\n</earlier>\n\n{message}"
                 final = await self._brain.turn(message)
                 if by_operator and not self._spoke:
                     # a small model sometimes answers in plain text instead of calling say
@@ -210,6 +240,7 @@ class Orchestrator:
             self._typed = []
         if self._operator:
             ids, self._operator = self._operator, []
+            self._unheard.clear()
             parts += [f'<operator id="{uid}">{self._words[uid]}</operator>' for uid in ids]
             return "\n\n".join(parts), True
         events, self._events = self._events, []
@@ -220,11 +251,24 @@ class Orchestrator:
         self.busy = busy
         await self.hub.broadcast({"type": "agent_busy", "busy": busy})
 
-    async def _note(self, who: str, text: str) -> None:
-        line = {"id": str(uuid.uuid4()), "who": who, "text": text, "at": time.time()}
+    async def _note(self, who: str, text: str, line_id: str = "") -> None:
+        line = {"id": line_id or str(uuid.uuid4()), "who": who, "text": text, "at": time.time()}
         self.log.append(line)
         del self.log[:-LOG_KEPT]
+        self._save()
         await self.hub.broadcast({"type": "agent_line", "line": line})
+
+    def _save(self) -> None:
+        if self._chat is None:
+            return
+        part = self._chat.with_suffix(".part")
+        try:
+            self._chat.parent.mkdir(parents=True, exist_ok=True)
+            part.touch(mode=0o600)  # the chat is private
+            part.write_text(json.dumps(self.log), encoding="utf-8")
+            part.replace(self._chat)  # a stop in mid-write keeps the old file whole
+        except OSError as error:  # the chat goes on without the file
+            logger.warning("workspace: the chat was not saved: {}", type(error).__name__)
 
     async def _reset_brain(self) -> None:
         brain, self._brain = self._brain, None

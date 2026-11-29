@@ -323,7 +323,7 @@ worker model.
 **Phase 2** is built: you type to the agent in the left pane. `send`, `interrupt` and
 `start_session` work only in a turn that answers you, `send` needs one of your last 6
 messages, and the server posts its own "Sent to" and "Stopped" lines. The orchestrator
-runs with no built-in tools, no user settings or plugins, and saves no transcript.
+runs with no built-in tools, no user settings or plugins, and saves no Claude Code transcript.
 `VOICE_RELAY_ORCHESTRATOR_MODEL` sets its model (default Haiku).
 
 A live check with Haiku on two scratch projects passed recall, verbatim send, the approval
@@ -371,6 +371,9 @@ Known gaps:
   copy flow against a real terminal session; background commands on interrupt.
 - The built GUI is not committed, so an installed plugin does not have it yet (phase 5).
 - Tabs are forgotten when the server restarts. The sessions themselves are kept.
+- The agent's chat is kept across restarts, its last 200 lines, in
+  `workspace-chat.json` in the config folder. A newly started agent gets the last 40 as a
+  record, not its full earlier memory.
 
 ## 8. Open decisions
 
