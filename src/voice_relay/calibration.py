@@ -49,6 +49,8 @@ LINES = (
     "Remove the red arrow near the ledger database and redraw it.",
     "I have restarted the session.",
 )
+# the short run: commands and R sounds, as indexes of LINES so that takes keep their numbers
+QUICK = (1, 5, 8, 9, 12, 15, 16, 18)
 VOCABULARY = (
     "Commands to a voice agent about coding with Claude Code: voice relay, session, canvas, "
     "Whisper, Kokoro, orchestrator, git, branch, staging, commit, pull request, auto mode."
