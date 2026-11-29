@@ -187,7 +187,12 @@ def serve() -> None:
         folder = settings.CONFIG_DIR / "orchestrator"
         return await SdkBrain.start(orchestrator, model=model, folder=folder)
 
-    agent = Orchestrator(hub, brain, chat=settings.CONFIG_DIR / "workspace-chat.json")
+    agent = Orchestrator(
+        hub,
+        brain,
+        chat=settings.CONFIG_DIR / "workspace-chat.json",
+        notify=settings.CONFIG_DIR / "workspace-notify.json",
+    )
     app = create(hub, agent, token=settings.token(), port=port)
     print(f"voice workspace: http://{settings.HOST}:{port}/")
     uvicorn.run(app, host=settings.HOST, port=port)

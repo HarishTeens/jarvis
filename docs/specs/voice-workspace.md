@@ -380,6 +380,12 @@ user, freehand strokes, moving or deleting elements live, and a second board. Pa
 images are turned off. The Markdown/HTML scratchpad of 2.3 and the digests and notify
 levels of 2.4 are not built.
 
+The digests and notify levels of 2.4 were built later. The levels are `all`, `finishes` (no
+progress) and `quiet`, kept in `workspace-notify.json`. Approvals, questions and failures
+are never filtered. A quiet session's final answer still reaches the agent, so that it can
+report a risk; whether it stays silent otherwise rests on the model. While a session at
+`all` works, the agent takes at most one extra turn each 30 s.
+
 Known gaps:
 
 - Calls that your Claude Code allow rules cover run **without a card**. This matters for

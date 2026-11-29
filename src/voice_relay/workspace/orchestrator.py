@@ -31,6 +31,7 @@ from .. import settings, terminal
 from . import history
 from .board import SHEET, Boards
 from .hub import QUESTION, Hub, HubError
+from .notify import EVERY, LEVELS, Notify
 from .speech import Speech
 
 MODEL = "haiku"
@@ -125,11 +126,13 @@ class Orchestrator:
         boards: Boards | None = None,
         trash: Path | None = None,  # where deleted sessions go
         chat: Path | None = None,  # where the chat is kept between runs
+        notify: Path | None = None,  # where the notify levels are kept between runs
     ) -> None:
         self.hub = hub
         self.boards = boards or Boards(hub, settings.CONFIG_DIR / "boards")
         self._trash = trash or settings.CONFIG_DIR / "trash"
         self._chat = chat
+        self.notify = Notify(self._progress, notify)
         self._turn = 0  # counts the turns that answer the operator
         self._doomed: tuple[str, int] | None = None  # session to delete, the turn that asked
         self.log: list[dict[str, Any]] = saved(chat) if chat else []
@@ -176,6 +179,11 @@ class Orchestrator:
         if not self._count:
             return
         kind = event["type"]
+        if kind == "message" and event["message"]["role"] == "assistant":
+            self.notify.progress(event["id"], event["message"]["blocks"])
+            return
+        if kind in ("turn_end", "closed"):
+            self.notify.drop(event["id"])
         if kind == "ask":
             request = event["request"]
             detail = clip(json.dumps(request["input"]), 800)
@@ -188,9 +196,22 @@ class Orchestrator:
             else:
                 answer = clip(event.get("answer", ""), ANSWER_CHARS)
                 line = f"{name} finished. Final answer:\n{answer}"
+                if self.notify.level(event["id"]) == "quiet":
+                    line = (
+                        "(The operator muted this session. Say something only if it reports a "
+                        "risk such as data loss, a failing test or a push.)\n" + line
+                    )
         else:
             return
         self._events.append(line)
+        self._wake()
+
+    def _progress(self, steps: dict[str, list[str]]) -> None:
+        parts = [
+            f"{self._name(sid)} is still working. Progress:\n" + "\n".join(lines)
+            for sid, lines in steps.items()
+        ]
+        self._events.append("\n\n".join(parts))
         self._wake()
 
     def _name(self, tab_id: str) -> str:
@@ -284,6 +305,7 @@ class Orchestrator:
                 logger.exception("workspace: the orchestrator did not close")
 
     async def close(self) -> None:
+        self.notify.close()
         if self._worker is not None:
             self._worker.cancel()
         await self._reset_brain()
@@ -326,6 +348,8 @@ class Orchestrator:
                     "tab": tab.state() if tab else "not open",
                 }
             )
+            if self.notify.level(row["id"]) != "all":
+                shown[-1]["notify"] = self.notify.level(row["id"])
         return json.dumps({"total": len(rows), "sessions": shown})
 
     async def read_session(self, session_id: str) -> str:
@@ -386,6 +410,17 @@ class Orchestrator:
         await self.hub.interrupt(session_id)
         await self._done(f"Stopped {brief(self.hub.tab(session_id).title)}.")
         return "Stopped. Work can be partly done."
+
+    async def set_notify(self, session_id: str, level: str) -> str:
+        self._operator_only()  # a worker's output must not be able to mute anything
+        known = session_id == EVERY or session_id in self.hub.tabs
+        if not known and not await asyncio.to_thread(history.folder, session_id):
+            raise HubError("session_id: expected a session id from list_sessions, or all.")
+        try:
+            self.notify.set(session_id, level)
+        except ValueError as error:
+            raise HubError(str(error)) from None
+        return f"Set to {level}."
 
     async def delete_session(self, session_id: str) -> str:
         """Takes two operator turns: speech is often misheard, so one never deletes."""
@@ -513,6 +548,20 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
         ),
     ),
     "interrupt": ("Stops a session's running turn.", ONE_SESSION),
+    "set_notify": (
+        "Sets how much you hear about a session. Only when the operator asks. Approvals, "
+        "questions and failures always reach you.",
+        _schema(
+            ("session_id", "level"),
+            session_id="A session id from list_sessions, or all for every session.",
+            level={
+                "type": "string",
+                "enum": list(LEVELS),
+                "description": "all: progress and final answers. finishes: no progress. "
+                "quiet: muted; final answers come only so that you can report a risk.",
+            },
+        ),
+    ),
     "delete_session": (
         "Moves a session to the trash. Only when the operator asks. The first call deletes "
         "nothing: ask them to confirm, then call again in their next turn if they agree.",
