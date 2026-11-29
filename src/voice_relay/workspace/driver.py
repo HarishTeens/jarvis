@@ -148,8 +148,9 @@ class SdkDriver:
                 resume=opening.resume,
                 fork_session=opening.fork,
                 session_id=opening.session_id if new else None,
-                # never inherit a bypass mode from the settings: each approval reaches the GUI
-                permission_mode="default",
+                # set here so no bypass mode comes from the settings; what auto mode does not
+                # decide itself reaches the GUI
+                permission_mode="auto",
                 can_use_tool=can_use_tool,
                 include_partial_messages=True,
                 system_prompt={"type": "preset", "preset": "claude_code"},

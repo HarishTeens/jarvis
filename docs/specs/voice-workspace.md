@@ -104,12 +104,15 @@ what waits on you are never dropped to save words. It says more only when you as
 
 ### 2.6 Permissions and questions
 
+- Workers start in Claude Code's auto mode, whether new, resumed or forked. Auto mode
+  approves or blocks most actions itself, so fewer requests reach you.
 - A worker's permission request or question appears as a card in its tab, and is announced.
 - In v1 you approve **by clicking**. A misheard word must not approve an action. Questions
   can be answered by voice or by clicking.
 - The orchestrator has no tool that approves a permission.
 - Risky actions are enforced by Claude Code's permission rules and this card, not only by
-  the orchestrator's prompt. The app never turns on bypass-permissions mode.
+  the orchestrator's prompt. The app never turns on bypass-permissions mode. The
+  orchestrator itself does not run in auto mode.
 
 ## 3. Screen layout
 

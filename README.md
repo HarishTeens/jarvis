@@ -64,7 +64,7 @@ Next times, `/voice-relay` opens the window, and it connects by itself.
 ### Tips for hands-free work
 
 - Wear headphones. Without them, the agent can hear its own voice.
-- Turn on accept-edits mode in Claude Code (Shift+Tab), or add allow rules for the commands you trust. The agent cannot approve a permission prompt; it only tells you that one waits.
+- Sessions opened by voice start in auto mode. In sessions you start yourself, turn on auto mode in Claude Code (Shift+Tab), or add allow rules for the commands you trust. The agent cannot approve a permission prompt; it only tells you that one waits.
 - Start with the session name when two or more are linked: "In api, run the tests."
 - Say a long task in one go. Short pauses are fine; the agent waits until you finish.
 - To stop the agent's own speech, just talk. To stop Claude Code, say "stop".
@@ -310,7 +310,7 @@ Keys stay in `~/.config/voice-relay/.env` and go only to their own provider.
 ## Limitations
 
 - One voice window at a time. A new one replaces the old one.
-- The agent cannot answer permission prompts. Use accept-edits mode or allow rules for hands-free work.
+- The agent cannot answer permission prompts. Use auto mode or allow rules for hands-free work.
 - The voice agent is an LLM: now and then it asks an extra question or words a reply oddly. Hard-to-undo steps get a read-back first.
 - Mods are an early-access Claude Code API and can change.
 - Run `/voice-relay` again after `/reload-plugins`.

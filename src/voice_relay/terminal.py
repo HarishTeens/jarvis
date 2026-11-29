@@ -49,7 +49,9 @@ def open_claude(folder: Path, *, resume: bool = False, terminal: str = "") -> No
     """Starts Claude Code, with its last conversation in the folder when resume is set. The
     terminal is a command that runs its last argument with sh -c, for example `kitty`; empty
     means the system terminal. Raises OSError when no terminal starts."""
-    claude = "claude --continue" if resume else "claude"
+    claude = "claude --permission-mode auto"
+    if resume:
+        claude += " --continue"
     command = f"cd {shlex.quote(str(folder))} && {LINK}=1 exec {claude}"
     if terminal and sys.platform != "win32":
         try:
