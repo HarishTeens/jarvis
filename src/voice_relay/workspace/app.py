@@ -45,13 +45,13 @@ async def command(hub: Hub, agent: Orchestrator, data: dict[str, Any], reply: An
             await reply({"type": "sessions", "key": data.get("key"), "sessions": rows})
         case "open":
             tab = await hub.open(str(data["id"]), str(data.get("title") or ""))
-            await reply({"type": "focus", "id": tab.id})
+            await reply({"type": "focus", "id": tab.id, "show": True})
         case "new":
             tab = await hub.new(str(data["folder"]))
-            await reply({"type": "focus", "id": tab.id})
+            await reply({"type": "focus", "id": tab.id, "show": True})
         case "fork":
             tab = await hub.fork(str(data["id"]))
-            await reply({"type": "focus", "id": tab.id})
+            await reply({"type": "focus", "id": tab.id, "show": True})
         case "send":
             await hub.send(str(data["id"]), str(data["text"]))
             agent.typed(str(data["id"]), str(data["text"]))

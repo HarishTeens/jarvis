@@ -343,7 +343,7 @@ class Orchestrator:
 
     async def focus_tab(self, session_id: str) -> str:
         self.hub.tab(session_id)
-        await self.hub.focus(session_id)
+        await self.hub.focus(session_id, show=self._by_operator)
         return "Shown."
 
     async def start_session(self, folder: str) -> str:

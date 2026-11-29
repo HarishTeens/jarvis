@@ -10,7 +10,7 @@ export type State = {
   agent: { log: AgentLine[]; busy: boolean }
   activity: Activity // who talks, while voice is on
   canvasShown: number // counts the agent's requests to show the canvas
-  focused: number // counts focus requests, so the chat comes forward over the canvas
+  focused: number // counts the operator's requests to see a chat, which close the canvas
 }
 
 export const initial: State = { tabs: [], active: null, sessions: null, listKey: '', turns: 0, errors: [], agent: { log: [], busy: false }, focused: 0, canvasShown: 0, activity: 'off' }
@@ -66,7 +66,7 @@ export function reduce(state: State, action: Action): State {
       return {
         ...change(state, action.id, tab => ({ ...tab, unread: false })),
         active: action.id,
-        focused: state.focused + (action.type === 'focus' ? 1 : 0),
+        focused: state.focused + (action.type === 'focus' && action.show ? 1 : 0),
       }
     case 'agent_line':
       return { ...state, agent: { ...state.agent, log: [...state.agent.log, action.line] } }

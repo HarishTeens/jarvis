@@ -312,3 +312,26 @@ async def test_a_delete_is_refused_late_or_while_the_session_works(tmp_path):
     await agent.drain()
     assert tab.id in hub.tabs and "Stop it first" in brain.refused[-1]
     assert not driver.connections[0].closed
+
+
+async def test_only_the_operators_request_to_see_a_chat_leaves_the_canvas(tmp_path):
+    hub, driver, agent, brain, tab = await setup(tmp_path)
+    shown = []
+
+    async def watch(event):
+        if event["type"] == "focus":
+            shown.append(event["show"])
+
+    hub.listen(watch)
+    brain.steps = [lambda: agent.send(tab.id, ["u1"])]
+    await agent.hear("run the tests")
+    await agent.drain()
+    brain.steps = [lambda: agent.focus_tab(tab.id)]  # in the turn for the worker's reply
+    await finish_with(driver, "All passed.")
+    await agent.drain()
+    assert shown and not any(shown)
+
+    brain.steps = [lambda: agent.focus_tab(tab.id)]
+    await agent.hear("show me that session")
+    await agent.drain()
+    assert shown[-1] is True

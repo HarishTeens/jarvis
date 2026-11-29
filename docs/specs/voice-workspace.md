@@ -106,6 +106,9 @@ what waits on you are never dropped to save words. It says more only when you as
   message. It moves the transcript to `trash/` in the config folder, so you can put it
   back. A session that is working, waits for you or runs elsewhere is not deleted.
 
+- When a worker replies, its tab comes forward. While you are on the canvas, you stay
+  there. Only your click, or asking the agent to show a session, takes you to a chat.
+
 ### 2.6 Permissions and questions
 
 - Workers start in Claude Code's auto mode, whether new, resumed or forked. Auto mode

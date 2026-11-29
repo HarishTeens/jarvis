@@ -114,9 +114,10 @@ class Hub:
     async def broadcast(self, event: Event) -> None:
         await self._emit(event)
 
-    async def focus(self, tab_id: str) -> None:
-        """Brings a tab forward in every browser."""
-        await self._emit({"type": "focus", "id": tab_id})
+    async def focus(self, tab_id: str, *, show: bool = False) -> None:
+        """Brings a tab forward in every browser. With show, which is for the operator's own
+        request, its chat also comes up over the canvas; without, a canvas stays."""
+        await self._emit({"type": "focus", "id": tab_id, "show": show})
 
     async def _changed(self, tab: Tab) -> None:
         await self._emit({"type": "state", "tab": tab.summary()})
@@ -388,6 +389,8 @@ class Hub:
                 }
             )
             await self._changed(tab)
+            if not event["interrupted"]:
+                await self.focus(tab.id)  # the reply comes forward
         elif kind == "closed":
             self._refuse(tab, "The session ended.")
             was_busy = tab.busy

@@ -66,7 +66,7 @@ export type ServerEvent =
   | { type: 'tab'; tab: Tab }
   | { type: 'state'; tab: Summary }
   | { type: 'closed'; id: string }
-  | { type: 'focus'; id: string }
+  | { type: 'focus'; id: string; show?: boolean }
   | { type: 'sessions'; key: string; sessions: Row[] }
   | { type: 'message'; id: string; message: Message }
   | { type: 'delta'; id: string; text: string }

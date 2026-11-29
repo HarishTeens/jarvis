@@ -33,8 +33,14 @@ function Tool({ block }: { block: Extract<Block, { type: 'tool' }> }) {
   )
 }
 
+// unsent messages by tab: the view can move to another tab while the operator types
+const unsent = new Map<string, string>()
+
 export function Chat({ tab, send }: { tab: Tab; send: Send }) {
-  const [text, setText] = useState('')
+  const [text, setText] = useState(() => unsent.get(tab.id) ?? '')
+  useEffect(() => {
+    unsent.set(tab.id, text)
+  }, [tab.id, text])
   const log = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
 
