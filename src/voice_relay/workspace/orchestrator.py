@@ -123,11 +123,15 @@ class Orchestrator:
         hub: Hub,
         brain: Callable[[Orchestrator], Awaitable[Brain]],
         boards: Boards | None = None,
+        trash: Path | None = None,  # where deleted sessions go
         chat: Path | None = None,  # where the chat is kept between runs
     ) -> None:
         self.hub = hub
         self.boards = boards or Boards(hub, settings.CONFIG_DIR / "boards")
+        self._trash = trash or settings.CONFIG_DIR / "trash"
         self._chat = chat
+        self._turn = 0  # counts the turns that answer the operator
+        self._doomed: tuple[str, int] | None = None  # session to delete, the turn that asked
         self.log: list[dict[str, Any]] = saved(chat) if chat else []
         self._unheard: set[str] = set()  # chat lines that no turn has taken yet
         self.busy = False
@@ -208,6 +212,7 @@ class Orchestrator:
             earlier = [line for line in self.log if line["id"] not in self._unheard]
             message, by_operator = self._next()
             self._by_operator, self._spoke = by_operator, False
+            self._turn += by_operator
             self._epoch = self.voice.epoch if self.voice else None
             await self._set_busy(True)
             try:
@@ -382,6 +387,23 @@ class Orchestrator:
         await self._done(f"Stopped {brief(self.hub.tab(session_id).title)}.")
         return "Stopped. Work can be partly done."
 
+    async def delete_session(self, session_id: str) -> str:
+        """Takes two operator turns: speech is often misheard, so one never deletes."""
+        self._operator_only()
+        tab = self.hub.tabs.get(session_id)
+        name = tab.title if tab else await asyncio.to_thread(history.title, session_id)
+        if self._doomed != (session_id, self._turn - 1):
+            self._doomed = (session_id, self._turn)
+            return (
+                "Not deleted yet. Ask the operator to confirm, and say which one it is: its "
+                f'title "{brief(name)}" and what sets it apart. Call this again only if '
+                "their next message says yes."
+            )
+        self._doomed = None
+        await self.hub.delete(session_id, self._trash)
+        await self._done(f"Deleted {brief(name or 'the session')}. It is in the trash.")
+        return "Deleted."
+
     async def read_canvas(self, board: str = "", image: bool = False) -> str | list[Any]:
         if board:
             await self.boards.open(board)
@@ -466,6 +488,11 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
         ),
     ),
     "interrupt": ("Stops a session's running turn.", ONE_SESSION),
+    "delete_session": (
+        "Moves a session to the trash. Only when the operator asks. The first call deletes "
+        "nothing: ask them to confirm, then call again in their next turn if they agree.",
+        ONE_SESSION,
+    ),
     "read_canvas": (
         "Reads the shared canvas: its elements, what the operator selected and what they "
         "changed since your last look. Opens the canvas on screen.",

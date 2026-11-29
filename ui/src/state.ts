@@ -54,7 +54,12 @@ export function reduce(state: State, action: Action): State {
       return change(state, action.tab.id, tab => ({ ...tab, ...action.tab }))
     case 'closed': {
       const tabs = state.tabs.filter(t => t.id !== action.id)
-      return { ...state, tabs, active: state.active === action.id ? (tabs.at(-1)?.id ?? null) : state.active }
+      return {
+        ...state,
+        tabs,
+        active: state.active === action.id ? (tabs.at(-1)?.id ?? null) : state.active,
+        turns: state.turns + 1, // the session may be deleted, so the list reloads
+      }
     }
     case 'focus':
     case 'select':

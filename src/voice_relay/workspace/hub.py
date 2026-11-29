@@ -184,6 +184,26 @@ class Hub:
         del self.tabs[tab_id]
         await self._emit({"type": "closed", "id": tab_id})
 
+    async def delete(self, session_id: str, trash: Path) -> None:
+        """Moves a session to the trash folder and closes its tab. A session at work is
+        refused, here or in another process."""
+        tab = self.tabs.get(session_id)
+        if tab and (tab.busy or tab.asks):
+            raise HubError("That session is working or waits for you. Stop it first.")
+        ours = tab is not None and tab.connection is not None
+        if not ours and session_id in await self.driver.elsewhere():
+            raise HubError("That session is open in another process. Close it there first.")
+        if tab:
+            await self._disconnect(tab)
+        try:
+            place = await asyncio.to_thread(history.trash, session_id, trash)
+        except OSError as error:
+            raise HubError(f"Not deleted: {type(error).__name__}: {error}") from error
+        if place is None and tab is None:
+            raise HubError("No session has that id.")
+        self.tabs.pop(session_id, None)
+        await self._emit({"type": "closed", "id": session_id})
+
     async def shutdown(self) -> None:
         for tab in list(self.tabs.values()):
             await self._disconnect(tab)

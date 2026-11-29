@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from collections.abc import Iterable, Mapping
 from datetime import datetime
 from pathlib import Path
@@ -24,6 +25,22 @@ def projects_dir() -> Path:
 def index() -> dict[str, Path]:
     """The transcript file of each session. Subagent transcripts sit deeper and are left out."""
     return {path.stem: path for path in projects_dir().glob("*/*.jsonl")}
+
+
+def trash(session_id: str, folder: Path) -> Path | None:
+    """Moves a session's transcript and its subagent files into the folder, so that Claude
+    Code no longer lists it and the operator can put it back. Gives the new place, or None
+    when the session has no transcript."""
+    path = index().get(session_id)
+    if path is None:
+        return None
+    place = folder / f"{datetime.now():%Y%m%d-%H%M%S}-{session_id}" / path.parent.name
+    place.mkdir(parents=True, mode=0o700)
+    shutil.move(path, place / path.name)
+    beside = path.with_suffix("")  # subagent transcripts
+    if beside.is_dir():
+        shutil.move(beside, place / beside.name)
+    return place
 
 
 def records(path: Path) -> Iterable[dict[str, Any]]:

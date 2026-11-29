@@ -102,6 +102,10 @@ what waits on you are never dropped to save words. It says more only when you as
 - After an interruption, the next message tells the worker to check the current state before
   it retries anything, since work can be partly done.
 
+- "Delete that session" asks you to confirm first; the delete runs only on your next
+  message. It moves the transcript to `trash/` in the config folder, so you can put it
+  back. A session that is working, waits for you or runs elsewhere is not deleted.
+
 ### 2.6 Permissions and questions
 
 - Workers start in Claude Code's auto mode, whether new, resumed or forked. Auto mode

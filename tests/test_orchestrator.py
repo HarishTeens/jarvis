@@ -255,3 +255,60 @@ def test_a_missing_or_broken_chat_file_starts_empty(tmp_path):
     broken.write_text("{not json", encoding="utf-8")
     for path in (broken, tmp_path / "none.json"):
         assert Orchestrator(hub, None, chat=path).log == []
+
+
+async def test_a_delete_needs_the_next_turn_and_keeps_a_copy(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    project = tmp_path / "claude" / "projects" / "p"
+    session = "11111111-2222-3333-4444-555555555555"
+    (project / session).mkdir(parents=True)
+    file = project / f"{session}.jsonl"
+    file.write_text("{}\n", encoding="utf-8")
+    hub, driver = make(tmp_path)
+    brain = FakeBrain()
+
+    async def start(orchestrator):
+        return brain
+
+    agent = Orchestrator(hub, start, trash=tmp_path / "trash")
+
+    async def turn(words, times=1):
+        async def act():
+            for _ in range(times):
+                await agent.delete_session(session)
+
+        brain.steps = [act]
+        await agent.hear(words)
+        await agent.drain()
+
+    await turn("delete the other one", times=2)  # one turn can never delete
+    assert file.exists()
+    await turn("hmm")
+    assert not file.exists()
+    (kept,) = (tmp_path / "trash").glob(f"*/p/{session}.jsonl")
+    assert kept.read_text(encoding="utf-8") == "{}\n" and kept.with_suffix("").is_dir()
+    assert not project.joinpath(session).exists() and driver.opened == []
+
+
+async def test_a_delete_is_refused_late_or_while_the_session_works(tmp_path):
+    hub, driver, agent, brain, tab = await setup(tmp_path)
+
+    async def ask():
+        await agent.delete_session(tab.id)
+
+    brain.steps = [ask]
+    await agent.hear("delete it")
+    await agent.drain()
+    await agent.hear("something else")
+    await agent.drain()
+    brain.steps = [ask]  # the confirmation is stale, so this only asks again
+    await agent.hear("yes")
+    await agent.drain()
+    assert tab.id in hub.tabs
+
+    await hub.send(tab.id, "work")
+    brain.steps = [ask]
+    await agent.hear("yes")
+    await agent.drain()
+    assert tab.id in hub.tabs and "Stop it first" in brain.refused[-1]
+    assert not driver.connections[0].closed
