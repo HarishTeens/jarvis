@@ -39,6 +39,7 @@ from .speech import Speech
 
 LOCAL = {"stt": ("whisper", "moonshine"), "tts": ("kokoro", "piper", "pocket")}
 IDLE_SECONDS = 8 * 3600.0
+PAUSE_SECONDS = 0.8  # a shorter silence never ends the operator's turn
 INSTALL = "uv sync --extra whisper --extra kokoro"
 
 
@@ -156,7 +157,7 @@ class Voice:
             stt = await asyncio.to_thread(services.stt, service("stt", env))
             tts = await asyncio.to_thread(services.tts, service("tts", env), speed=1.0)
             context = LLMContext()
-            user, _ = LLMContextAggregatorPair(context, user_params=services.turn())
+            user, _ = LLMContextAggregatorPair(context, user_params=services.turn(PAUSE_SECONDS))
             timing = Timing()
 
             async def show(activity: str) -> None:

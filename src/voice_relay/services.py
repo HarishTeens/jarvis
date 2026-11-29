@@ -12,6 +12,7 @@ from typing import Any
 import httpx
 from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
 from pipecat.audio.vad.silero import SileroVADAnalyzer
+from pipecat.audio.vad.vad_analyzer import VAD_STOP_SECS, VADParams
 from pipecat.processors.aggregators.llm_response_universal import (
     LLMAssistantAggregatorParams,
     LLMUserAggregatorParams,
@@ -221,11 +222,12 @@ def context(service: Service, *, window: int | None = None) -> LLMAssistantAggre
     )
 
 
-def turn() -> LLMUserAggregatorParams:
-    """Silero finds speech, and smart-turn decides on the device when the operator is done."""
+def turn(pause: float = VAD_STOP_SECS) -> LLMUserAggregatorParams:
+    """Silero finds speech, and smart-turn decides on the device when the operator is done.
+    It is asked only after a silence of `pause` seconds."""
     stop = TurnAnalyzerUserTurnStopStrategy(turn_analyzer=LocalSmartTurnAnalyzerV3())
     return LLMUserAggregatorParams(
-        vad_analyzer=SileroVADAnalyzer(),
+        vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=pause)),
         user_turn_strategies=UserTurnStrategies(stop=[stop]),
         empty_user_turn=EmptyUserTurnConfig(interrupted_prompt=SPOKE_OVER),
     )

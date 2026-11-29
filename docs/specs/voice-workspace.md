@@ -109,6 +109,9 @@ what waits on you are never dropped to save words. It says more only when you as
 - When a worker replies, its tab comes forward. While you are on the canvas, you stay
   there. Only your click, or asking the agent to show a session, takes you to a chat.
 
+- By voice, a silence under 0.8 s never ends your turn. After that, the on-device turn
+  model decides; when it thinks you are not done, it waits up to about 3 s.
+
 ### 2.6 Permissions and questions
 
 - Workers start in Claude Code's auto mode, whether new, resumed or forked. Auto mode
