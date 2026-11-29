@@ -48,3 +48,17 @@ def test_takes_with_no_sound_or_a_dropout_are_refused():
     assert "Nothing" in calibration.clip_problem(np.zeros(rate, np.int16))
     cut = np.concatenate([speech, np.zeros(rate, np.int16)])
     assert "dropped out for 1.0 s" in calibration.clip_problem(cut)
+
+
+def test_words_with_an_r_are_scored_apart():
+    said = calibration.words("Rerun the broken server now")
+    assert calibration.missed(said, calibration.words("we run the broken fish now")) == [
+        "rerun",
+        "server",
+    ]
+    assert calibration.missed(said, calibration.words("the broken server")) == ["rerun", "now"]
+    assert calibration.missed(said, said) == []
+    heard = Option("some", lambda: lambda sound: "the dog sat")
+    result = calibration.score(heard, [("The red car sat.", np.zeros(1))])
+    assert (result.r_missed, result.other_missed) == (1.0, 0.0)
+    assert "Are R words harder?" in calibration.report([result])

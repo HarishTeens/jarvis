@@ -40,6 +40,14 @@ LINES = (
     "Which session is waiting for my approval?",
     "Draw a flowchart of the voice pipeline on the canvas.",
     "No, not that one. I meant the older copy.",
+    # many R sounds, at the start, middle and end of words and next to other consonants
+    "Rerun the broken parser after the server restarts.",
+    "Review the error report from the orchestrator.",
+    "Our free trial for new riders runs for three more days.",
+    "Push the branch to the remote repository right now.",
+    "The front door driver ordered four cars from the airport.",
+    "Remove the red arrow near the ledger database and redraw it.",
+    "I have restarted the session.",
 )
 VOCABULARY = (
     "Commands to a voice agent about coding with Claude Code: voice relay, session, canvas, "
@@ -65,10 +73,34 @@ class Result:
     seconds: float = 0.0  # the median time for one line
     mistakes: list[tuple[str, str]] = field(default_factory=list)  # (line, heard)
     failed: str = ""  # why it gave no score
+    # the share of the line's words not heard, for words spelled with an r and for the rest
+    r_missed: float = 0.0
+    other_missed: float = 0.0
 
 
 def words(text: str) -> list[str]:
     return re.findall(r"[a-z0-9']+", text.lower())
+
+
+def missed(said: Sequence[str], heard: Sequence[str]) -> list[str]:
+    """The words of the line that the fewest changes do not match with what was heard."""
+    cost = [[i + j for j in range(len(heard) + 1)] for i in range(len(said) + 1)]
+    for i, word in enumerate(said, 1):
+        for j, other in enumerate(heard, 1):
+            change = cost[i - 1][j - 1] + (word != other)
+            cost[i][j] = min(change, cost[i - 1][j] + 1, cost[i][j - 1] + 1)
+    lost, i, j = [], len(said), len(heard)
+    while i:
+        if j and cost[i][j] == cost[i - 1][j - 1] + (said[i - 1] != heard[j - 1]):
+            if said[i - 1] != heard[j - 1]:
+                lost.append(said[i - 1])
+            i, j = i - 1, j - 1
+        elif cost[i][j] == cost[i - 1][j] + 1:
+            lost.append(said[i - 1])
+            i -= 1
+        else:
+            j -= 1
+    return lost[::-1]
 
 
 def errors(said: Sequence[str], heard: Sequence[str]) -> int:
@@ -194,18 +226,26 @@ def score(option: Option, clips: Sequence[tuple[str, np.ndarray]]) -> Result:
         transcribe(clips[0][1])  # the first call also loads, so it is not timed
         result = Result(option)
         wrong = total = 0
+        said_words = {True: 0, False: 0}  # by whether the word has an r
+        lost_words = {True: 0, False: 0}
         spent = []
         for line, sound in clips:
             began = time.monotonic()
             heard = transcribe(sound)
             spent.append(time.monotonic() - began)
-            missed = errors(words(line), words(heard))
-            wrong, total = wrong + missed, total + len(words(line))
-            if missed:
+            said, got = words(line), words(heard)
+            count = errors(said, got)
+            wrong, total = wrong + count, total + len(said)
+            for counts, some in ((said_words, said), (lost_words, missed(said, got))):
+                for word in some:
+                    counts["r" in word] += 1
+            if count:
                 result.mistakes.append((line, heard))
     except Exception as error:  # one option that fails must not lose the others
         return Result(option, failed=f"{type(error).__name__}: {error}")
     result.wrong, result.seconds = wrong / total, float(np.median(spent))
+    result.r_missed = lost_words[True] / max(said_words[True], 1)
+    result.other_missed = lost_words[False] / max(said_words[False], 1)
     return result
 
 
@@ -237,6 +277,18 @@ def report(results: Sequence[Result]) -> str:
         if not r.failed:
             lines.append(f"{r.wrong:>11.0%}  {r.seconds:>7.1f}  {r.option.name}")
     lines += [f"failed: {r.option.name}: {r.failed}" for r in results if r.failed]
+    lines += [
+        "",
+        "Are R words harder? The share of the lines' words not heard. R words are those",
+        "spelled with an r, so this is a rough guide to the sound.",
+        "",
+        f"{'R words':>8}  {'others':>7}  option",
+    ]
+    lines += [
+        f"{r.r_missed:>8.0%}  {r.other_missed:>7.0%}  {r.option.name}"
+        for r in results
+        if not r.failed
+    ]
     lines += ["", "Mistakes:"]
     for r in results:
         if r.mistakes:

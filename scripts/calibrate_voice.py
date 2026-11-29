@@ -38,7 +38,7 @@ FOLDER = Path.home() / ".config" / "voice-relay" / "calibration"
 WARM_UP_SECONDS = 3.0
 
 
-def record(folder: Path, mic: str | None) -> None:
+def record(folder: Path, mic: str | None, first: int = 1) -> None:
     import sounddevice
 
     print(f"Microphone: {sounddevice.query_devices(mic, kind='input')['name']}")
@@ -54,7 +54,7 @@ def record(folder: Path, mic: str | None) -> None:
     ):
         print("Starting the microphone ...\n")
         time.sleep(WARM_UP_SECONDS)
-        number = 0
+        number = first - 1
         while number < len(calibration.LINES):
             print(f"[{number + 1}/{len(calibration.LINES)}]  {calibration.LINES[number]}")
             input("  Press Enter, then read the line.")
@@ -76,9 +76,10 @@ def main() -> None:
     parser.add_argument("--reuse", action="store_true", help="do not record again")
     parser.add_argument("--folder", type=Path, default=FOLDER, help="where recordings are kept")
     parser.add_argument("--mic", help="part of a microphone's name; default: the system's")
+    parser.add_argument("--start", type=int, default=1, help="record from this line on")
     args = parser.parse_args()
     if not args.reuse:
-        record(args.folder, args.mic)
+        record(args.folder, args.mic, args.start)
     clips = calibration.load_clips(args.folder)
     if not clips:
         raise SystemExit(f"No recordings in {args.folder}. Run without --reuse first.")
