@@ -10,6 +10,7 @@
 """The terminal flow of voice calibration. The work is in voice_relay/calibration.py.
 
     uv run scripts/calibrate_voice.py            record, then compare
+    uv run scripts/calibrate_voice.py --mic "MacBook Pro Microphone"
     uv run scripts/calibrate_voice.py --reuse    compare the saved recordings again
 
 Everything runs on this computer. The first run downloads the models (a few GB). The
@@ -20,6 +21,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -33,42 +35,50 @@ sys.modules[_SPEC.name] = calibration  # dataclasses look their module up there
 _SPEC.loader.exec_module(calibration)
 
 FOLDER = Path.home() / ".config" / "voice-relay" / "calibration"
+WARM_UP_SECONDS = 3.0
 
 
-def record(folder: Path) -> None:
+def record(folder: Path, mic: str | None) -> None:
     import sounddevice
 
-    print(f"Microphone: {sounddevice.query_devices(kind='input')['name']}")
-    print("Speak as you normally talk to the agent, with the same microphone.\n")
-    number = 0
-    while number < len(calibration.LINES):
-        print(f"[{number + 1}/{len(calibration.LINES)}]  {calibration.LINES[number]}")
-        input("  Press Enter, then read the line.")
-        chunks: list[np.ndarray] = []
-        with sounddevice.InputStream(
-            samplerate=calibration.RATE,
-            channels=1,
-            dtype="int16",
-            callback=lambda data, *_, into=chunks: into.append(data.copy()),
-        ):
+    print(f"Microphone: {sounddevice.query_devices(mic, kind='input')['name']}")
+    print("Speak as you normally talk to the agent.\n")
+    chunks: list[np.ndarray] = []
+    # one stream for all lines: a headset needs a moment each time its microphone opens
+    with sounddevice.InputStream(
+        device=mic,
+        samplerate=calibration.RATE,
+        channels=1,
+        dtype="int16",
+        callback=lambda data, *_: chunks.append(data.copy()),
+    ):
+        print("Starting the microphone ...\n")
+        time.sleep(WARM_UP_SECONDS)
+        number = 0
+        while number < len(calibration.LINES):
+            print(f"[{number + 1}/{len(calibration.LINES)}]  {calibration.LINES[number]}")
+            input("  Press Enter, then read the line.")
+            chunks.clear()
             input("  Recording. Press Enter when you are done.")
-        sound = np.concatenate(chunks) if chunks else np.zeros(0, np.int16)
-        if not sound.size or np.abs(sound).max() < 300:
-            print("  Nothing was heard. Allow the microphone for your terminal, then retry.\n")
-            continue
-        calibration.save_clip(folder, number, sound)
-        if input("  Enter to go on, or r to read it again: ").strip().lower() != "r":
-            number += 1
-        print()
+            sound = np.concatenate(chunks) if chunks else np.zeros(0, np.int16)
+            problem = calibration.clip_problem(sound)
+            if problem:
+                print(f"  {problem} Read it again. If this repeats, try another --mic.\n")
+                continue
+            calibration.save_clip(folder, number, sound)
+            if input("  Enter to go on, or r to read it again: ").strip().lower() != "r":
+                number += 1
+            print()
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--reuse", action="store_true", help="do not record again")
     parser.add_argument("--folder", type=Path, default=FOLDER, help="where recordings are kept")
+    parser.add_argument("--mic", help="part of a microphone's name; default: the system's")
     args = parser.parse_args()
     if not args.reuse:
-        record(args.folder)
+        record(args.folder, args.mic)
     clips = calibration.load_clips(args.folder)
     if not clips:
         raise SystemExit(f"No recordings in {args.folder}. Run without --reuse first.")

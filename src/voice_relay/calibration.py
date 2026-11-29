@@ -3,7 +3,8 @@ LINES aloud, and each option transcribes the same recordings and is scored again
 
 It does no terminal or web work, so any onboarding flow can use it:
 
-1. Show each of LINES, record the user, and keep each take with `save_clip`.
+1. Show each of LINES and record the user. Ask again when `clip_problem` names a problem,
+   else keep the take with `save_clip`.
 2. Call `compare(load_clips(folder))`. It blocks for a long time, so a server calls it in a
    thread. `progress` is told which option runs.
 3. Show `report(results)`, or take `best_usable(results).settings` for the config file.
@@ -24,6 +25,8 @@ from pathlib import Path
 import numpy as np
 
 RATE = 16_000  # what Whisper hears
+QUIET_PEAK = 300  # of 32767: a take that never gets louder holds no speech
+DROPOUT_SECONDS = 0.2  # a live microphone is never exactly silent for this long
 LINES = (
     "What was I working on yesterday?",
     "Delete the other voice relay session.",
@@ -96,6 +99,19 @@ def save_clip(folder: Path, number: int, sound: np.ndarray, rate: int = RATE) ->
         file.setsampwidth(2)
         file.setframerate(rate)
         file.writeframes(sound.tobytes())
+
+
+def clip_problem(sound: np.ndarray, rate: int = RATE) -> str:
+    """Why a take of int16 sound cannot be used to judge recognition; empty when it can."""
+    if not sound.size or np.abs(sound.astype(np.int32)).max() < QUIET_PEAK:
+        return "Nothing was heard."
+    edges = np.flatnonzero(np.diff(np.concatenate([[0], sound.ravel() == 0, [0]])))
+    longest = max(
+        (end - start for start, end in zip(edges[::2], edges[1::2], strict=True)), default=0
+    )
+    if longest >= DROPOUT_SECONDS * rate:
+        return f"The microphone dropped out for {longest / rate:.1f} s."
+    return ""
 
 
 def load_clip(path: Path) -> np.ndarray:

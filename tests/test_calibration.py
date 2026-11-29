@@ -39,3 +39,12 @@ def test_results_are_ranked_and_only_settings_the_app_has_are_offered():
     assert "A=2" in calibration.report(results)
     with pytest.raises(ValueError):
         calibration.compare([], options)
+
+
+def test_takes_with_no_sound_or_a_dropout_are_refused():
+    rate = calibration.RATE
+    speech = np.where(np.arange(2 * rate) % 2, 2000, -2000).astype(np.int16)
+    assert calibration.clip_problem(speech) == ""
+    assert "Nothing" in calibration.clip_problem(np.zeros(rate, np.int16))
+    cut = np.concatenate([speech, np.zeros(rate, np.int16)])
+    assert "dropped out for 1.0 s" in calibration.clip_problem(cut)
