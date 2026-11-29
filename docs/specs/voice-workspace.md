@@ -117,6 +117,9 @@ what waits on you are never dropped to save words. It says more only when you as
   one. It cannot read the library of excalidraw.com: import an exported file on the canvas.
   Icons that hold pictures are not supported.
 
+- The agent is called Jarvis, on screen and when you address it. It is not a wake word:
+  it hears you with or without the name.
+
 ### 2.6 Permissions and questions
 
 - Workers start in Claude Code's auto mode, whether new, resumed or forked. Auto mode

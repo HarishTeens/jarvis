@@ -51,7 +51,7 @@ export function Agent(props: Props) {
           <circle cx="52" cy="24" r="20" />
           <path d="M10 112 C14 70 28 46 52 46 C76 46 98 80 96 108 Q94 112 88 112 Z" />
         </svg>
-        <strong>Voice Agent</strong>
+        <strong>Jarvis</strong>
         <small role="status">{status}</small>
         <div className="controls">
           <button
