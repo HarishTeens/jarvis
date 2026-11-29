@@ -141,3 +141,22 @@ def test_replacing_or_moving_the_operators_drawing_needs_their_request(tmp_path)
         boards.check([change | {"operator_asked": True}], by_operator=True)
     copy = {"op": "library", "copy_of": "mine"}
     assert {e["id"] for e in boards._filled(copy)["elements"]} == {"mine", "theirs"}
+
+
+async def test_an_edit_the_page_passes_over_is_never_reported_as_done(tmp_path):
+    boards, browser = await setup(tmp_path)
+    boards.board("main").merge([element("db")], by_agent=True)
+    boards.keep_library([icon("cylinder", "ellipse")])
+    replace = {"op": "replace", "id": "db", "item": "cylinder"}
+    browser.answer = {"elements": []}  # as an old page answers an operation it does not know
+    for operation in (replace, {"op": "delete", "id": "db"}, {"op": "update", "id": "db"}):
+        with pytest.raises(HubError, match="did not change"):
+            await boards.edit([operation], by_operator=True)
+    # half done is not done: the box went but no cylinder came
+    browser.answer = {"elements": [element("db", 2, isDeleted=True)]}
+    with pytest.raises(HubError, match="did not change"):
+        await boards.edit([replace], by_operator=True)
+
+    boards.board("main").merge([element("db", 3)], by_agent=True)
+    browser.answer = {"elements": [element("db", 4, isDeleted=True), element("new")]}
+    await boards.edit([replace], by_operator=True)

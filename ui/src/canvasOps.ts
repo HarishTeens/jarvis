@@ -348,6 +348,9 @@ export async function applyOperations(scene: CanvasElement[], operations: Canvas
         put({ ...element, x: box(element).x - left + place.x!, y: box(element).y - top + place.y! } as CanvasElement)
         if (!element.containerId) created.push(element.id)
       }
+    } else {
+      // never pass over an edit: the agent would report it as done
+      throw new Error(`this page cannot do "${operation.op}"; reload it`)
     }
   }
   return { elements: [...all.values()], changed: [...changed].map(id => all.get(id)!), created }

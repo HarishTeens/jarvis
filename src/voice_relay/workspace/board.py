@@ -333,6 +333,7 @@ class Boards:
             self.check(operations, by_operator=by_operator)
             name = self.current
             filled = [self._filled(operation) for operation in operations]
+            before = {uid: e.get("version") for uid, e in self.board(name).elements.items()}
             data = await self._ask({"type": "canvas_op", "operations": filled})
             accepted = self.board(name).merge(data.get("elements", []), by_agent=True)
             if accepted:
@@ -340,7 +341,27 @@ class Boards:
                 await self._share(
                     name, accepted, skip=self._browsers[-1] if self._browsers else None
                 )
+            self._confirm(name, operations, before)
             return [str(uid) for uid in data.get("created", [])]
+
+    def _confirm(self, name: str, operations: list[dict[str, Any]], before: dict[str, Any]) -> None:
+        """Raises unless the board shows each edit. A browser's word is not enough: a page
+        loaded before an operation existed can answer without doing it."""
+        elements = self.board(name).elements
+        drawn = any(not e.get("isDeleted") for uid, e in elements.items() if uid not in before)
+        for operation in operations:
+            kind, uid = operation["op"], str(operation.get("id", ""))
+            if kind in ("delete", "replace"):
+                done = bool(elements[uid].get("isDeleted")) and (kind == "delete" or drawn)
+            elif kind == "update":
+                done = elements[uid].get("version") != before[uid]
+            else:
+                done = drawn
+            if not done:
+                raise HubError(
+                    f"The board did not change as asked ({kind}), so do not say it is done. "
+                    "Ask the operator to reload the workspace page, then try once more."
+                )
 
     async def icon_picture(self, items: list[dict[str, Any]], first: int) -> str:
         """The icons as a numbered grid, a PNG in base64."""
