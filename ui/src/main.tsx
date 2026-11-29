@@ -1,6 +1,7 @@
 import { lazy, StrictMode, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Chat } from './Chat'
+import { Scratch } from './Scratch'
 import { Sidebar } from './Sidebar'
 import './style.css'
 import { useServer } from './useServer'
@@ -23,12 +24,23 @@ function App() {
   const active = state.tabs.find(t => t.id === state.active)
   const [canvas, setCanvas] = useState(false)
   const showChat = () => setCanvas(false)
+  const [pad, setPad] = useState(false) // in the canvas view, the scratchpad instead
   useEffect(showChat, [state.focused])
   // once opened the canvas stays mounted, so the agent can draw while a chat shows
   const [used, setUsed] = useState(false)
   useEffect(() => {
-    if (state.canvasShown) setCanvas(true)
+    if (!state.canvasShown) return
+    setCanvas(true)
+    setPad(false)
   }, [state.canvasShown])
+  useEffect(() => {
+    if (!state.scratch.shown) return
+    setCanvas(true)
+    setPad(true)
+  }, [state.scratch.shown])
+  useEffect(() => {
+    if (canvas && pad && state.scratch.fresh) dispatch({ type: 'scratch_seen' })
+  }, [canvas, pad, state.scratch.fresh, dispatch])
   useEffect(() => {
     if (canvas) setUsed(true)
   }, [canvas])
@@ -75,8 +87,23 @@ function App() {
             {error} (click to dismiss)
           </p>
         ))}
+        {canvas && (
+          <div className="views">
+            <button className={pad ? '' : 'on'} aria-pressed={!pad} onClick={() => setPad(false)}>Canvas</button>
+            <button className={pad ? 'on' : ''} aria-pressed={pad} onClick={() => setPad(true)}>
+              Scratchpad {state.scratch.fresh && !pad ? '○' : ''}
+            </button>
+          </div>
+        )}
+        {canvas && pad && (
+          <Scratch
+            items={state.scratch.items}
+            current={state.scratch.current}
+            onSelect={id => dispatch({ type: 'scratch_select', id })}
+          />
+        )}
         {used && (
-          <div className={canvas ? 'canvas' : 'canvas hidden'}>
+          <div className={canvas && !pad ? 'canvas' : 'canvas hidden'}>
             <Suspense fallback={<p className="empty">Loading the canvas…</p>}>
               <Canvas events={canvasEvents} send={send} online={online} />
             </Suspense>

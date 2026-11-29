@@ -68,4 +68,8 @@ textarea { flex: 1; resize: vertical; min-height: 44px; }
 /* off screen but with its size, which Excalidraw needs to lay out what the agent draws */
 .canvas.hidden { position: fixed; left: -200vw; top: 0; width: 100vw; height: 100vh; visibility: hidden; }
 .boards { display: flex; gap: 8px; align-items: center; padding: 6px 12px; }
+.views { display: flex; gap: 4px; padding: 6px 12px 0; }
+.pad { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.pad-text { flex: 1; overflow: auto; padding: 0 max(16px, calc((100% - 900px) / 2)) 16px; }
+.pad-frame { flex: 1; width: 100%; border: 0; background: #fff; }
 .board { flex: 1; min-height: 0; position: relative; }

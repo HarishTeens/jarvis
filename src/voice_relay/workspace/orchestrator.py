@@ -32,6 +32,7 @@ from . import history
 from .board import SHEET, Boards
 from .hub import QUESTION, Hub, HubError
 from .notify import EVERY, LEVELS, Notify
+from .scratch import KINDS, Scratch
 from .speech import Speech
 
 MODEL = "haiku"
@@ -80,6 +81,8 @@ def transcript(messages: list[dict[str, Any]], chars: int = READ_CHARS) -> str:
     lines = []
     for message in messages:
         who = "Operator" if message["role"] == "user" else "Claude Code"
+        if message.get("id"):
+            who += f" [message {str(message['id'])[:8]}]"
         text = " ".join(b["text"] for b in message["blocks"] if b["type"] == "text")
         tools = ", ".join(b["name"] for b in message["blocks"] if b["type"] == "tool")
         said = " ".join(part for part in (clip(text, 1500), tools and f"[tools: {tools}]") if part)
@@ -127,12 +130,14 @@ class Orchestrator:
         trash: Path | None = None,  # where deleted sessions go
         chat: Path | None = None,  # where the chat is kept between runs
         notify: Path | None = None,  # where the notify levels are kept between runs
+        scratch: Path | None = None,  # where the scratchpad is kept between runs
     ) -> None:
         self.hub = hub
         self.boards = boards or Boards(hub, settings.CONFIG_DIR / "boards")
         self._trash = trash or settings.CONFIG_DIR / "trash"
         self._chat = chat
         self.notify = Notify(self._progress, notify)
+        self.scratch = Scratch(hub, scratch)
         self._turn = 0  # counts the turns that answer the operator
         self._doomed: tuple[str, int] | None = None  # session to delete, the turn that asked
         self.log: list[dict[str, Any]] = saved(chat) if chat else []
@@ -439,6 +444,33 @@ class Orchestrator:
         await self._done(f"Deleted {brief(name or 'the session')}. It is in the trash.")
         return "Deleted."
 
+    async def show(
+        self,
+        kind: str = "markdown",
+        content: str = "",
+        title: str = "",
+        item: str = "",
+        session_id: str = "",
+        message_id: str = "",
+    ) -> str:
+        if session_id or message_id:
+            if content or not (session_id and message_id):
+                raise HubError("To show a message give session_id and message_id, no content.")
+            content, kind = await self._message_text(session_id, message_id), "markdown"
+        # in a turn for worker news the view stays where the operator is
+        uid = await self.scratch.show(
+            kind, content, title=title, item=item, front=self._by_operator
+        )
+        return f"On the scratchpad as item {uid}."
+
+    async def _message_text(self, session_id: str, message_id: str) -> str:
+        tab = self.hub.tabs.get(session_id)
+        messages = tab.messages if tab else await asyncio.to_thread(history.messages, session_id)
+        found = [m for m in messages if str(m.get("id", "")).startswith(message_id)]
+        if len(message_id) < 8 or len(found) != 1:
+            raise HubError("message_id: expected one from read_session of that session.")
+        return "\n\n".join(b["text"] for b in found[0]["blocks"] if b["type"] == "text")
+
     async def read_canvas(self, board: str = "", image: bool = False) -> str | list[Any]:
         if board:
             await self.boards.open(board)
@@ -566,6 +598,22 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
         "Moves a session to the trash. Only when the operator asks. The first call deletes "
         "nothing: ask them to confirm, then call again in their next turn if they agree.",
         ONE_SESSION,
+    ),
+    "show": (
+        "Puts something on the scratchpad beside the chats, for what does not work as "
+        "speech. Give content, or session_id with message_id to show a message as it is.",
+        _schema(
+            kind={
+                "type": "string",
+                "enum": list(KINDS),
+                "description": "markdown also covers tables and code.",
+            },
+            content="The text, diagram source, HTML or SVG. No scripts or links to files.",
+            title="A few words that name the item.",
+            item="An item id, to update it in place. Empty: a new item.",
+            session_id="To show a worker's message.",
+            message_id="From read_session.",
+        ),
     ),
     "read_canvas": (
         "Reads the shared canvas: its elements, what the operator selected and what they "

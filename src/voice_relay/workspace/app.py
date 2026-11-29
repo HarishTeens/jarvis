@@ -156,7 +156,8 @@ def create(hub: Hub, agent: Orchestrator, *, token: str, port: int) -> FastAPI:
         try:
             tabs = [t.full() for t in hub.tabs.values()]
             state = {"log": agent.log, "busy": agent.busy}
-            await reply({"type": "snapshot", "tabs": tabs, "agent": state})
+            pad = agent.scratch.items
+            await reply({"type": "snapshot", "tabs": tabs, "agent": state, "scratch": pad})
             while True:
                 data = await websocket.receive_json()
                 if isinstance(data, dict):
@@ -192,6 +193,7 @@ def serve() -> None:
         brain,
         chat=settings.CONFIG_DIR / "workspace-chat.json",
         notify=settings.CONFIG_DIR / "workspace-notify.json",
+        scratch=settings.CONFIG_DIR / "workspace-scratch.json",
     )
     app = create(hub, agent, token=settings.token(), port=port)
     print(f"voice workspace: http://{settings.HOST}:{port}/")

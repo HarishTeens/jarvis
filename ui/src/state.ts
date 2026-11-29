@@ -1,4 +1,4 @@
-import type { Activity, AgentLine, CanvasEvent, Message, Row, ServerEvent, Tab } from './types'
+import type { Activity, ScratchItem, AgentLine, CanvasEvent, Message, Row, ServerEvent, Tab } from './types'
 
 export type State = {
   tabs: Tab[]
@@ -10,16 +10,19 @@ export type State = {
   agent: { log: AgentLine[]; busy: boolean }
   activity: Activity // who talks, while voice is on
   canvasShown: number // counts the agent's requests to show the canvas
+  scratch: { items: ScratchItem[]; current: string; shown: number; fresh: boolean } // fresh: not yet looked at
   focused: number // counts the operator's requests to see a chat, which close the canvas
 }
 
-export const initial: State = { tabs: [], active: null, sessions: null, listKey: '', turns: 0, errors: [], agent: { log: [], busy: false }, focused: 0, canvasShown: 0, activity: 'off' }
+export const initial: State = { tabs: [], active: null, sessions: null, listKey: '', turns: 0, errors: [], agent: { log: [], busy: false }, focused: 0, canvasShown: 0, scratch: { items: [], current: '', shown: 0, fresh: false }, activity: 'off' }
 
 export type Action =
   | Exclude<ServerEvent, CanvasEvent>
   | { type: 'select'; id: string }
   | { type: 'listing'; key: string }
   | { type: 'dismiss'; index: number }
+  | { type: 'scratch_select'; id: string }
+  | { type: 'scratch_seen' }
 
 function change(state: State, id: string, edit: (tab: Tab) => Tab): State {
   return { ...state, tabs: state.tabs.map(tab => (tab.id === id ? edit(tab) : tab)) }
@@ -41,6 +44,7 @@ export function reduce(state: State, action: Action): State {
         ...state,
         tabs: action.tabs,
         agent: action.agent,
+        scratch: { ...state.scratch, items: action.scratch },
         active: action.tabs.some(t => t.id === state.active) ? state.active : (action.tabs[0]?.id ?? null),
       }
     case 'tab': {
@@ -72,6 +76,20 @@ export function reduce(state: State, action: Action): State {
       return { ...state, agent: { ...state.agent, log: [...state.agent.log, action.line] } }
     case 'voice':
       return { ...state, activity: action.activity }
+    case 'scratch':
+      return {
+        ...state,
+        scratch: {
+          items: action.items,
+          current: action.current,
+          shown: state.scratch.shown + (action.show ? 1 : 0),
+          fresh: true,
+        },
+      }
+    case 'scratch_select':
+      return { ...state, scratch: { ...state.scratch, current: action.id } }
+    case 'scratch_seen':
+      return { ...state, scratch: { ...state.scratch, fresh: false } }
     case 'show_canvas':
       return { ...state, canvasShown: state.canvasShown + 1 }
     case 'agent_busy':

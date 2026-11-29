@@ -407,3 +407,57 @@ def test_notify_levels_survive_a_restart(tmp_path):
     )
     with pytest.raises(ValueError):
         again.set("a", "loud")
+
+
+async def test_the_scratchpad_updates_in_place_and_shows_a_message_as_it_is(tmp_path):
+    hub, driver, _agent, brain, tab = await setup(tmp_path)
+    saved = tmp_path / "scratch.json"
+
+    async def start(orchestrator):
+        return brain
+
+    agent = Orchestrator(hub, start, scratch=saved)
+    seen = []
+
+    async def watch(event):
+        if event["type"] == "scratch":
+            seen.append(event["show"])
+
+    hub.listen(watch)
+    brain.steps = [lambda: agent.show("markdown", "| a |\n|---|", title="Table")]
+    await agent.hear("show me a table")
+    await agent.drain()
+    await hub.send(tab.id, "work")
+    exact = "Ran 12 tests.\n\n```\nok\n```"
+    await said(driver.connections[0], exact)
+    message = tab.messages[-1]["id"] = "abcdef12-3456"
+    assert f"[message {message[:8]}]" in await agent.read_session(tab.id)
+
+    async def in_the_news_turn():
+        await agent.show(item="s1", content="updated")
+        await agent.show(session_id=tab.id, message_id=message[:8], title="Result")
+
+    brain.steps = [in_the_news_turn]
+    await finish_with(driver, "done")
+    await agent.drain()
+    assert seen == [True, False, False]  # worker news never moves the view
+    first, second = agent.scratch.items
+    assert [v["content"] for v in first["versions"]] == ["| a |\n|---|", "updated"]
+    assert first["versions"][-1]["title"] == "Table"
+    assert second["versions"][0]["content"] == exact
+    assert Orchestrator(hub, start, scratch=saved).scratch.items == agent.scratch.items
+
+
+async def test_the_scratchpad_refuses_what_it_cannot_show(tmp_path):
+    _hub, _driver, agent, _brain, tab = await setup(tmp_path)
+    for wrong in (
+        {"kind": "script", "content": "x"},
+        {"content": " "},
+        {"content": "x" * 100_001},
+        {"content": "x", "item": "s9"},
+        {"session_id": tab.id},
+        {"session_id": tab.id, "message_id": "nothing-here"},
+    ):
+        with pytest.raises(HubError):
+            await agent.show(**wrong)
+    assert agent.scratch.items == []

@@ -377,14 +377,19 @@ A live check in headless Chrome passed: a Mermaid flowchart, reading your select
 connecting to your box, a PNG for the agent, one undo and redo of an agent edit, and
 reload, with no request outside the app. Not tested: two browsers at once with a real
 user, freehand strokes, moving or deleting elements live, and a second board. Pasted
-images are turned off. The Markdown/HTML scratchpad of 2.3 and the digests and notify
-levels of 2.4 are not built.
+images are turned off. The scratchpad of 2.3 and the digests and notify levels of 2.4 came
+after this check; see below.
 
 The digests and notify levels of 2.4 were built later. The levels are `all`, `finishes` (no
 progress) and `quiet`, kept in `workspace-notify.json`. Approvals, questions and failures
 are never filtered. A quiet session's final answer still reaches the agent, so that it can
 report a risk; whether it stays silent otherwise rests on the model. While a session at
 `all` works, the agent takes at most one extra turn each 30 s.
+
+The scratchpad of 2.3 was built later, in the canvas view, kept in
+`workspace-scratch.json`: 30 items with 10 versions each. Markdown is shown without raw
+HTML or pictures. HTML, SVG and Mermaid output are drawn in a frame with no scripts and no
+network. It opens by itself only in a turn that answers you; otherwise it is marked new.
 
 Known gaps:
 

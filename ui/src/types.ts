@@ -59,8 +59,13 @@ export type CanvasEvent =
   | { type: 'canvas_library'; items: unknown[] }
   | { type: 'canvas_library_picture'; request_id: string; board: string; icons: { number: number; elements: CanvasElement[] }[] }
 
+export type ScratchVersion = { kind: 'markdown' | 'mermaid' | 'html' | 'svg'; content: string; title: string; at: number }
+
+export type ScratchItem = { id: string; versions: ScratchVersion[] }
+
 export type ServerEvent =
-  | { type: 'snapshot'; tabs: Tab[]; agent: { log: AgentLine[]; busy: boolean } }
+  | { type: 'snapshot'; tabs: Tab[]; agent: { log: AgentLine[]; busy: boolean }; scratch: ScratchItem[] }
+  | { type: 'scratch'; items: ScratchItem[]; current: string; show: boolean }
   | { type: 'agent_line'; line: AgentLine }
   | { type: 'agent_busy'; busy: boolean }
   | { type: 'voice'; activity: Activity }
