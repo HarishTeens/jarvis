@@ -20,6 +20,7 @@ dependencies = [
 [project.optional-dependencies]
 moonshine = ["pipecat-ai[moonshine]==1.13.0"]
 whisper = ["pipecat-ai[whisper]==1.13.0"]
+mlx = ["pipecat-ai[mlx-whisper]==1.13.0"]  # Whisper on the GPU of Apple silicon
 kokoro = ["pipecat-ai[kokoro]==1.13.0"]
 piper = ["pipecat-ai[piper]==1.13.0"]
 pocket = ["pipecat-ai[pocket-tts]==1.13.0"]
@@ -28,7 +29,8 @@ pocket = ["pipecat-ai[pocket-tts]==1.13.0"]
 # pipecat requires these, but uses them only for an optional resampler (numba,
 # resampy) and onnxruntime's offline tools (sympy): 200 MB the voice server never loads
 override-dependencies = [
-    "numba; sys_platform == 'never'",
+    # mlx-whisper imports numba, so it stays on the Macs that can run it
+    "numba; sys_platform == 'darwin' and platform_machine == 'arm64'",
     "resampy; sys_platform == 'never'",
     "sympy; sys_platform == 'never'",
     # pipecat 1.13 caps Pillow below 13, which has the security fixes; we use it only for the tray icon

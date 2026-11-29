@@ -33,6 +33,7 @@ from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
 from pipecat.workers.runner import WorkerRunner
 
 from .. import engines, services, settings
+from . import stt as recognition
 from .hub import Hub
 from .orchestrator import Orchestrator
 from .speech import Speech
@@ -154,7 +155,7 @@ class Voice:
                 webrtc_connection=connection,
                 params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
             )
-            stt = await asyncio.to_thread(services.stt, service("stt", env))
+            stt = await asyncio.to_thread(recognition.create, service("stt", env), env)
             tts = await asyncio.to_thread(services.tts, service("tts", env), speed=1.0)
             context = LLMContext()
             user, _ = LLMContextAggregatorPair(context, user_params=services.turn(PAUSE_SECONDS))
@@ -181,6 +182,9 @@ class Voice:
                 if not text:
                     return
                 timing.mark("transcript ready")
+                if recognition.from_the_list(text):
+                    logger.info("voice: dropped a piece of the word list")
+                    return
                 if speech is not None and speech.is_echo(text):
                     logger.info("voice: dropped an echo of the agent's own voice")
                     return

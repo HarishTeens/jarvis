@@ -404,6 +404,16 @@ Known gaps:
   `workspace-chat.json` in the config folder. A newly started agent gets the last 40 as a
   record, not its full earlier memory.
 
+**Speech recognition** was changed after a calibration with the operator's voice. On Apple
+silicon, `uv sync --inexact --extra mlx` adds Whisper large-v3-turbo on the GPU, used once
+the model is on disk (the calibration script downloads it).
+`VOICE_RELAY_WORKSPACE_STT=cpu` turns it off. Both paths get a list of the project's words,
+and a transcript that gives that list back is dropped. On 19 recorded lines through turn
+detection, wrong words fell from 22% to 11% and the median wait for the end of the turn from
+1.8 to 1.3 s. This is optimistic: the list holds words of those lines, and the same takes
+chose the model. The extra brings torch with it, and numba now installs on every Apple
+silicon Mac.
+
 ## 8. Open decisions
 
 1. **Login and distribution.** The

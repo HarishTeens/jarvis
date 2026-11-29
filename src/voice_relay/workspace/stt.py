@@ -1,0 +1,100 @@
+"""The workspace's speech recognition. On Apple silicon with mlx-whisper installed it runs
+Whisper large-v3-turbo on the GPU, else the Whisper of the settings. Either gets a list of
+the project's words, which calibration showed to cut the mistakes."""
+
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+import platform
+import sys
+from collections.abc import AsyncGenerator, Mapping
+from typing import Any
+
+import numpy as np
+from loguru import logger
+from pipecat.frames.frames import ErrorFrame, Frame, TranscriptionFrame
+from pipecat.services.stt_service import STTService
+from pipecat.utils.time import time_now_iso8601
+
+from .. import services, settings
+from ..calibration import MLX_TURBO, RATE, VOCABULARY, words
+
+NO_SPEECH = 0.6  # a part this likely to hold no speech is left out
+ECHO_WORDS = 5  # shorter phrases of the list, such as "pull request, auto mode", can be meant
+ECHO_START = 4
+ECHO_SHARE = 0.9
+
+
+def from_the_list(heard: str) -> bool:
+    """True when the transcript gives back the word list: it starts as a run of the list does
+    and is nearly all its words. Whisper can do that for noise, also with words left out,
+    and such words must never count as the operator's."""
+    got = words(heard)
+    if len(got) < ECHO_WORDS:
+        return False
+    listed = words(VOCABULARY)
+    start = f" {' '.join(got[:ECHO_START])} " in f" {' '.join(listed)} "
+    return start and sum(word in listed for word in got) / len(got) >= ECHO_SHARE
+
+
+def use_mlx(env: Mapping[str, str]) -> bool:
+    """True when the GPU model can run now. VOICE_RELAY_WORKSPACE_STT=cpu turns it off."""
+    if env.get("VOICE_RELAY_WORKSPACE_STT") == "cpu":
+        return False
+    if sys.platform != "darwin" or platform.machine() != "arm64":
+        return False
+    try:
+        if importlib.util.find_spec("mlx_whisper") is None:
+            return False
+        from huggingface_hub import snapshot_download
+
+        snapshot_download(MLX_TURBO, local_files_only=True)  # never downloads here
+    except Exception:  # no engine or no model, in whatever way either reports it
+        return False
+    return True
+
+
+def transcribe(sound: np.ndarray) -> str:
+    """Blocks. The sound is mono floats at 16 kHz."""
+    import mlx_whisper
+
+    found = mlx_whisper.transcribe(
+        sound,
+        path_or_hf_repo=MLX_TURBO,
+        language="en",
+        initial_prompt=VOCABULARY,
+        temperature=0.0,
+    )
+    parts = [s["text"].strip() for s in found["segments"] if s["no_speech_prob"] < NO_SPEECH]
+    return " ".join(parts).strip()
+
+
+def create(service: settings.Service, env: Mapping[str, str]) -> STTService:
+    """The speech service of a voice session. Blocks while a model loads."""
+    if service.provider != "whisper":
+        return services.stt(service)
+    if not use_mlx(env):
+        logger.info("voice: speech recognition is Whisper on the CPU")
+        built = services.stt(service)
+        built._settings.initial_prompt = VOCABULARY
+        return built
+    from pipecat.services.whisper.stt import WhisperSTTServiceMLX
+
+    class OnGPU(WhisperSTTServiceMLX):
+        """Pipecat's MLX service takes no word list, so the transcription is our own."""
+
+        async def run_stt(self, audio: bytes) -> AsyncGenerator[Frame, None]:
+            sound = np.frombuffer(audio, dtype=np.int16).astype(np.float32) / 32768
+            try:
+                text = await asyncio.to_thread(transcribe, sound)
+            except Exception as error:
+                yield ErrorFrame(error=f"Speech recognition failed: {type(error).__name__}")
+                return
+            if text:
+                yield TranscriptionFrame(text, self._user_id, time_now_iso8601(), None)
+
+    logger.info("voice: speech recognition is {} on the GPU", MLX_TURBO)
+    transcribe(np.zeros(RATE, np.float32))  # loads the model before the operator speaks
+    options: dict[str, Any] = {"model": MLX_TURBO}
+    return OnGPU(settings=OnGPU.Settings(**options))
