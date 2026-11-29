@@ -29,10 +29,14 @@ export type Row = { id: string; title: string; cwd: string; branch: string; last
 
 export type AgentLine = { id: string; who: 'operator' | 'agent' | 'status' | 'error'; text: string }
 
+/** 'off' until the server's pipeline is ready to hear. */
+export type Activity = 'off' | 'listening' | 'hearing' | 'speaking'
+
 export type ServerEvent =
   | { type: 'snapshot'; tabs: Tab[]; agent: { log: AgentLine[]; busy: boolean } }
   | { type: 'agent_line'; line: AgentLine }
   | { type: 'agent_busy'; busy: boolean }
+  | { type: 'voice'; activity: Activity }
   | { type: 'tab'; tab: Tab }
   | { type: 'state'; tab: Summary }
   | { type: 'closed'; id: string }

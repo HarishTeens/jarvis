@@ -311,7 +311,7 @@ confirmed as the driver.
 | In-process tools | Pass. The model first looked the tool up with `ToolSearch`; turn that off for the orchestrator |
 | User plugins | They load into SDK sessions |
 | Login | Works with the local claude.ai login (see open decision 1) |
-| Whisper and smart-turn delay | Not run yet; due before phase 3 |
+| Whisper and smart-turn delay | Measured in phase 3: 3.0 s |
 
 **Phase 1** is built: `voice-relay workspace` serves http://127.0.0.1:7861/. Build the GUI
 first with `cd ui && npm install && npm run build`. `VOICE_RELAY_WORKSPACE_MODEL` sets the
@@ -330,6 +330,21 @@ rules are covered by unit tests). Agent turns took 2.6 to 8.2 s before the voice
 could read the forwarded word "stop" as new work, so the note after a stop now says it is
 already done. Asked for an unknown project, the agent asked for the folder. Not run live:
 a plain "stop", and `start_session` actually creating a session. `set_notify`, progress digests and `show` come in phases 4 and 4b.
+
+**Phase 3** is built. First run: `uv sync --extra whisper --extra kokoro`. The voice uses
+your saved speech engine only if it runs on this computer, else Whisper and Kokoro. The
+browser side is the browser's own WebRTC: the pipecat browser transport was dropped, since
+it loads a script from `c.daily.co` and reports to Sentry. A transcript that repeats what
+the voice just said is dropped as an echo, so worker text read aloud does not come back as
+your command.
+
+A live check in headless Chrome with a recorded question as the microphone
+passed: transcript, reply and speech. Talking while the next line was being generated
+dropped it. Measured with Whisper `small` on three turns: transcript 3.0 s after the end
+of speech; first sound 4.5, 7.1 and 8.5 s after it. **The 3 s target is missed.** Next
+steps for delay: a smaller or faster speech model, speaking a short acknowledgement, and a
+faster orchestrator turn. Not tested: a real microphone, speakers with echo, and cutting a
+line off while it plays.
 
 Known gaps:
 

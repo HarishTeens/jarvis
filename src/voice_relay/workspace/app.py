@@ -10,8 +10,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from loguru import logger
 
@@ -21,8 +21,10 @@ from . import history
 from .driver import SdkDriver
 from .hub import Hub, HubError
 from .orchestrator import MODEL, Orchestrator, SdkBrain
+from .voice import Voice, VoiceError
 
 PORT = 7861
+TOKEN_HEADER = "x-voice-workspace"
 STATIC = Path(__file__).parent / "static"
 AUTH_SECONDS = 5.0
 UNBUILT = "The GUI is not built. Run: cd ui && npm install && npm run build"
@@ -72,9 +74,12 @@ async def command(hub: Hub, agent: Orchestrator, data: dict[str, Any], reply: An
 
 
 def create(hub: Hub, agent: Orchestrator, *, token: str, port: int) -> FastAPI:
+    voice = Voice(hub, agent)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> Any:
         yield
+        await voice.stop()
         await agent.close()
         await hub.shutdown()
 
@@ -88,6 +93,19 @@ def create(hub: Hub, agent: Orchestrator, *, token: str, port: int) -> FastAPI:
             return HTMLResponse(UNBUILT, status_code=503)
         html = index.read_text(encoding="utf-8").replace("{{TOKEN}}", token)
         return HTMLResponse(html, headers={"content-security-policy": POLICY})
+
+    @app.post("/api/offer")
+    async def offer(request: Request) -> Response:
+        given = request.headers.get(TOKEN_HEADER, "")
+        if not hmac.compare_digest(given.encode(), token.encode()):
+            raise HTTPException(403, "voice: expected the page token")
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise HTTPException(400, "voice: expected a JSON object")
+        try:
+            return JSONResponse(await voice.offer(body))
+        except VoiceError as error:
+            raise HTTPException(503, str(error)) from None
 
     app.mount("/assets", StaticFiles(directory=STATIC / "assets", check_dir=False))
 

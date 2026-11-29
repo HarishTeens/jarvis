@@ -30,6 +30,7 @@ from loguru import logger
 from .. import terminal
 from . import history
 from .hub import QUESTION, Hub, HubError
+from .speech import Speech
 
 MODEL = "haiku"
 SERVER = "app"
@@ -94,6 +95,8 @@ class Orchestrator:
         self.hub = hub
         self.log: list[dict[str, Any]] = []
         self.busy = False
+        self.voice: Speech | None = None  # set while a voice client is connected
+        self._epoch: int | None = None  # of the speech, when the turn that runs now began
         self._make_brain = brain
         self._brain: Brain | None = None
         self._words: dict[str, str] = {}  # utterance id: the operator's words
@@ -166,6 +169,7 @@ class Orchestrator:
         while self._operator or self._events:
             message, by_operator = self._next()
             self._by_operator, self._spoke = by_operator, False
+            self._epoch = self.voice.epoch if self.voice else None
             await self._set_busy(True)
             try:
                 if self._brain is None:
@@ -176,6 +180,8 @@ class Orchestrator:
             except Exception as error:
                 logger.exception("workspace: the orchestrator failed")
                 await self._note("error", f"The agent failed: {type(error).__name__}: {error}")
+                if self.voice:
+                    self.voice.say("The agent failed. Check the screen.")
                 await self._reset_brain()
             finally:
                 self._by_operator = False
@@ -266,7 +272,8 @@ class Orchestrator:
 
     async def open_tab(self, session_id: str) -> str:
         tab = await self.hub.open(session_id, await asyncio.to_thread(history.title, session_id))
-        await self.hub.focus(tab.id)
+        if self.voice is None:
+            await self.hub.focus(tab.id)
         readonly = " It runs in another process, so it is read-only." if tab.readonly else ""
         return f"Open and shown: {tab.title}.{readonly}"
 
@@ -320,14 +327,19 @@ class Orchestrator:
         """A confirmation from the server: it says only what happened, whatever the model says."""
         self._spoke = True
         await self._note("status", text)
+        if self.voice:
+            self.voice.say(text, epoch=self._epoch)
 
     async def say(self, text: str, tab: str = "") -> str:
-        if tab:
-            if tab not in self.hub.tabs:
-                raise HubError("tab: that session is not open. Call open_tab first.")
-            await self.hub.focus(tab)
+        if tab and tab not in self.hub.tabs:
+            raise HubError("tab: that session is not open. Call open_tab first.")
         self._spoke = True
+        if tab and self.voice is None:
+            await self.hub.focus(tab)
         await self._note("agent", text)
+        # with voice, the tab comes forward with the sound
+        if self.voice is not None and not self.voice.say(text, tab, self._epoch):
+            return "The operator talked over you. Say nothing more about this; end your turn."
         return "Said."
 
 

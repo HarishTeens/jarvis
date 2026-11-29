@@ -153,3 +153,48 @@ def test_a_long_title_is_cut_for_speech():
     assert brief("Web scraper dev tests.") == "Web scraper dev tests"
     long = "This is the web scraper project. Its dev test command is echo"
     assert brief(long) == "This is the web scraper project…"
+
+
+class FakeSpeech:
+    def __init__(self):
+        self.epoch, self.lines = 0, []
+
+    def say(self, text, tab="", epoch=None):
+        if epoch is not None and epoch != self.epoch:
+            return False
+        self.lines.append((text, tab))
+        return True
+
+
+async def test_with_voice_the_speech_moves_the_tab_and_speaks_confirmations(tmp_path):
+    hub, _driver, agent, brain, tab = await setup(tmp_path)
+    seen = []
+
+    async def watch(event):
+        seen.append(event["type"])
+
+    hub.listen(watch)
+    agent.voice = FakeSpeech()
+    brain.steps = [lambda: agent.say("Here.", tab.id)]
+    await agent.hear("show me")
+    await agent.drain()
+    assert "focus" not in seen and agent.voice.lines == [("Here.", tab.id)]
+    brain.steps = [lambda: agent.send(tab.id, ["u2"])]
+    await agent.hear("run it")
+    await agent.drain()
+    assert agent.voice.lines[-1][0].startswith("Sent to")
+
+
+async def test_lines_of_an_answer_the_operator_talked_over_are_dropped(tmp_path):
+    _hub, _driver, agent, brain, _tab = await setup(tmp_path)
+    agent.voice = FakeSpeech()
+    results = []
+
+    async def talked_over():
+        agent.voice.epoch += 1
+        results.append(await agent.say("late line"))
+
+    brain.steps = [talked_over]
+    await agent.hear("go")
+    await agent.drain()
+    assert agent.voice.lines == [] and "talked over" in results[0]

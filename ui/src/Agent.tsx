@@ -1,14 +1,40 @@
 import { useEffect, useRef, useState } from 'react'
 import type { State } from './state'
+import type { Activity } from './types'
+import { useVoice } from './useVoice'
 import type { Send } from './useServer'
 
-type Props = { agent: State['agent']; send: Send; online: boolean; canvas: boolean; onCanvas: () => void }
+const VOICE: Record<Exclude<Activity, 'off'>, string> = {
+  listening: 'Listening',
+  hearing: 'Hearing you…',
+  speaking: 'Speaking. Talk over it to interrupt.',
+}
+
+type Props = { agent: State['agent']; activity: Activity; send: Send; online: boolean; canvas: boolean; onCanvas: () => void }
 
 /** The top half of the left pane: the voice agent, typed to until voice exists. */
-export function Agent({ agent, send, online, canvas, onCanvas }: Props) {
+export function Agent(props: Props) {
+  const { agent, send, online, canvas, onCanvas } = props
   const [text, setText] = useState('')
   const log = useRef<HTMLDivElement>(null)
   const talked = agent.log.length > 0
+  const voice = useVoice()
+  const on = voice.link !== 'off'
+  const ready = voice.link === 'on' && props.activity !== 'off'
+  const activity = ready && !voice.muted && props.activity !== 'off' ? props.activity : null
+  const status = voice.problem
+    ? voice.problem
+    : on && !ready
+      ? 'Loading speech models…'
+      : activity === 'hearing' || activity === 'speaking'
+        ? VOICE[activity]
+        : agent.busy
+          ? 'Thinking…'
+          : voice.muted
+            ? 'Muted'
+            : activity
+              ? VOICE[activity]
+              : 'Type to it, or turn voice on.'
 
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight
@@ -17,17 +43,27 @@ export function Agent({ agent, send, online, canvas, onCanvas }: Props) {
   return (
     <div className={talked ? 'agent talked' : 'agent'}>
       <div className="face">
-        <svg viewBox="0 0 100 120" aria-hidden="true" className={agent.busy ? 'busy' : ''}>
+        <svg viewBox="0 0 100 120" aria-hidden="true" className={activity === 'hearing' ? 'hearing' : activity === 'speaking' || agent.busy ? 'busy' : ''}>
           <circle cx="52" cy="24" r="20" />
           <path d="M10 112 C14 70 28 46 52 46 C76 46 98 80 96 108 Q94 112 88 112 Z" />
         </svg>
         <strong>Voice Agent</strong>
-        <small role="status">{agent.busy ? 'Thinking…' : 'Type to it. Voice is not connected yet.'}</small>
+        <small role="status">{status}</small>
         <div className="controls">
-          {/* off and disabled until the voice pipeline exists */}
-          <button role="switch" aria-checked="false" aria-label="Voice" className="switch" disabled>
-            <i /> Off
+          <button
+            role="switch"
+            aria-checked={on}
+            aria-label="Voice"
+            className="switch"
+            onClick={() => void (on ? voice.stop() : voice.start())}
+          >
+            <i /> {on ? 'On' : 'Off'}
           </button>
+          {on && (
+            <button className={voice.muted ? 'on' : ''} aria-pressed={voice.muted} onClick={voice.toggleMute}>
+              {voice.muted ? 'Unmute' : 'Mute'}
+            </button>
+          )}
           <button className={canvas ? 'on' : ''} aria-pressed={canvas} onClick={onCanvas}>
             Canvas
           </button>
