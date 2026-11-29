@@ -1,0 +1,47 @@
+export type Block =
+  | { type: 'text'; text: string }
+  | { type: 'tool'; id: string; name: string; input: unknown; result?: string; error?: boolean }
+
+export type Message = { id: string; role: 'user' | 'assistant'; blocks: Block[]; at: number | null }
+
+export type Question = {
+  question: string
+  header?: string
+  multiSelect?: boolean
+  options: { label: string; description?: string }[]
+}
+
+export type Ask = { request_id: string; tool: string; input: Record<string, unknown> }
+
+export type Summary = {
+  id: string
+  cwd: string
+  title: string
+  state: 'idle' | 'working' | 'needs_you' | 'failed'
+  readonly: boolean
+  live: boolean
+  error: string
+}
+
+export type Tab = Summary & { messages: Message[]; asks: Ask[]; draft: string; unread?: boolean }
+
+export type Row = { id: string; title: string; cwd: string; branch: string; last: number }
+
+export type AgentLine = { id: string; who: 'operator' | 'agent' | 'status' | 'error'; text: string }
+
+export type ServerEvent =
+  | { type: 'snapshot'; tabs: Tab[]; agent: { log: AgentLine[]; busy: boolean } }
+  | { type: 'agent_line'; line: AgentLine }
+  | { type: 'agent_busy'; busy: boolean }
+  | { type: 'tab'; tab: Tab }
+  | { type: 'state'; tab: Summary }
+  | { type: 'closed'; id: string }
+  | { type: 'focus'; id: string }
+  | { type: 'sessions'; key: string; sessions: Row[] }
+  | { type: 'message'; id: string; message: Message }
+  | { type: 'delta'; id: string; text: string }
+  | { type: 'tool_result'; id: string; tool_id: string; text: string; error: boolean }
+  | { type: 'turn_end'; id: string; error: string }
+  | { type: 'ask'; id: string; request: Ask }
+  | { type: 'answered'; id: string; request_id: string }
+  | { type: 'error'; text: string }

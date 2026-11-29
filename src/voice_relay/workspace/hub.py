@@ -1,0 +1,381 @@
+"""The open tabs: their conversations, the workers that run them, and the approvals that
+wait for the operator. Each change goes to every connected browser."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from . import history
+from .driver import Connection, Driver, Event, Opening
+
+MAX_WORKERS = 4
+STOP_SECONDS = 20.0
+QUESTION = "AskUserQuestion"
+AFTER_STOP = (
+    "[Workspace note: your previous turn is already stopped, at the operator's request. If the "
+    "message below asks to stop that work, that is done: do not stop or kill anything for it. "
+    "Work can be partly done, so check the current state before you retry anything.]\n\n"
+)
+
+Listener = Callable[[Event], Awaitable[None]]
+
+
+class HubError(Exception):
+    """A request the workspace refuses. Its text is shown to the operator."""
+
+
+@dataclass(eq=False)
+class Tab:
+    id: str
+    cwd: str
+    title: str
+    messages: list[dict[str, Any]] = field(default_factory=list)
+    busy: bool = False
+    failed: str = ""
+    readonly: bool = False  # the session runs in another process
+    fresh: bool = False  # created here, with no transcript yet
+    interrupted: bool = False
+    draft: str = ""  # the assistant text that streams now
+    connection: Connection | None = None
+    used: float = field(default_factory=time.monotonic)
+    asks: dict[str, tuple[dict[str, Any], asyncio.Future[dict[str, Any]]]] = field(
+        default_factory=dict
+    )
+    idle: asyncio.Event = field(default_factory=asyncio.Event)
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    def __post_init__(self) -> None:
+        self.idle.set()
+
+    def state(self) -> str:
+        if self.asks:
+            return "needs_you"
+        if self.busy:
+            return "working"
+        if self.failed:
+            return "failed"
+        return "idle"
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "cwd": self.cwd,
+            "title": self.title,
+            "state": self.state(),
+            "readonly": self.readonly,
+            "live": self.connection is not None,
+            "error": self.failed,
+        }
+
+    def full(self) -> dict[str, Any]:
+        asks = [request for request, _ in self.asks.values()]
+        return self.summary() | {"messages": self.messages, "asks": asks, "draft": self.draft}
+
+
+class Hub:
+    def __init__(
+        self,
+        driver: Driver,
+        *,
+        trusted: Callable[[Path], bool],
+        own: Path,
+        max_workers: int = MAX_WORKERS,
+    ) -> None:
+        self.driver = driver
+        self.tabs: dict[str, Tab] = {}
+        self._trusted = trusted
+        self._own_file = own
+        self._max = max_workers
+        self._listeners: set[Listener] = set()
+        self._opening = asyncio.Lock()
+
+    # browsers
+
+    def listen(self, listener: Listener) -> None:
+        self._listeners.add(listener)
+
+    def drop(self, listener: Listener) -> None:
+        self._listeners.discard(listener)
+
+    async def _emit(self, event: Event) -> None:
+        for listener in list(self._listeners):
+            try:
+                await listener(event)
+            except Exception:  # a closed browser must not stop a worker
+                self.drop(listener)
+
+    async def broadcast(self, event: Event) -> None:
+        await self._emit(event)
+
+    async def focus(self, tab_id: str) -> None:
+        """Brings a tab forward in every browser."""
+        await self._emit({"type": "focus", "id": tab_id})
+
+    async def _changed(self, tab: Tab) -> None:
+        await self._emit({"type": "state", "tab": tab.summary()})
+
+    # sessions this app ran: history shows them although the SDK started them
+
+    def own(self) -> set[str]:
+        try:
+            return set(json.loads(self._own_file.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            return set()
+
+    def _remember(self, session_id: str) -> None:
+        ids = self.own() | {session_id}
+        self._own_file.parent.mkdir(parents=True, exist_ok=True)
+        self._own_file.write_text(json.dumps(sorted(ids)), encoding="utf-8")
+
+    # tabs
+
+    def tab(self, tab_id: str) -> Tab:
+        if tab_id not in self.tabs:
+            raise HubError("That tab is not open.")
+        return self.tabs[tab_id]
+
+    async def open(self, session_id: str, title: str = "") -> Tab:
+        """Loads a past conversation. It starts no Claude process."""
+        tab = self.tabs.get(session_id)
+        if tab is None:
+            cwd = await asyncio.to_thread(history.folder, session_id)
+            messages = await asyncio.to_thread(history.messages, session_id)
+            if not cwd:
+                raise HubError("No folder is known for that session.")
+            tab = self.tabs.get(session_id) or Tab(
+                session_id, cwd, title or Path(cwd).name, messages
+            )
+            self.tabs[session_id] = tab
+        if tab.connection is None:
+            tab.readonly = session_id in await self.driver.elsewhere()
+        await self._emit({"type": "tab", "tab": tab.full()})
+        return tab
+
+    async def new(self, folder: str) -> Tab:
+        path = Path(folder).expanduser()
+        if not path.is_dir():
+            raise HubError(f"{folder} is not a folder.")
+        self._check_trust(path)
+        tab = Tab(str(uuid.uuid4()), str(path.resolve()), path.resolve().name, fresh=True)
+        self.tabs[tab.id] = tab
+        await self._emit({"type": "tab", "tab": tab.full()})
+        return tab
+
+    async def fork(self, tab_id: str) -> Tab:
+        """Continues a copy of a session, for one that runs in another process."""
+        source = self.tab(tab_id)
+        self._check_trust(Path(source.cwd))
+        tab = Tab(str(uuid.uuid4()), source.cwd, f"{source.title} (copy)", list(source.messages))
+        self.tabs[tab.id] = tab
+        await self._connect(tab, resume=source.id, fork=True)
+        await self._emit({"type": "tab", "tab": tab.full()})
+        return tab
+
+    async def close(self, tab_id: str) -> None:
+        tab = self.tab(tab_id)
+        await self._disconnect(tab)
+        del self.tabs[tab_id]
+        await self._emit({"type": "closed", "id": tab_id})
+
+    async def shutdown(self) -> None:
+        for tab in list(self.tabs.values()):
+            await self._disconnect(tab)
+
+    # work
+
+    async def send(self, tab_id: str, text: str) -> None:
+        tab = self.tab(tab_id)
+        if not text.strip():
+            return
+        async with tab.lock:
+            if tab.connection is None:
+                resume = None if tab.fresh else tab.id
+                if resume and tab.id in await self.driver.elsewhere():
+                    tab.readonly = True
+                    await self._changed(tab)
+                    raise HubError(
+                        "This session is open in another process. Close it there, or "
+                        "continue in a copy."
+                    )
+                self._check_trust(Path(tab.cwd))
+                await self._connect(tab, resume=resume)
+            assert tab.connection is not None
+            note, tab.interrupted = (AFTER_STOP if tab.interrupted else ""), False
+            message = {
+                "id": str(uuid.uuid4()),
+                "role": "user",
+                "blocks": [{"type": "text", "text": note + text}],
+                "at": time.time(),
+            }
+            was_busy = tab.busy
+            tab.busy, tab.failed, tab.used = True, "", time.monotonic()
+            tab.idle.clear()
+            try:
+                await tab.connection.send(note + text)
+            except Exception as error:
+                tab.busy, tab.interrupted = was_busy, bool(note)
+                if not was_busy:
+                    tab.idle.set()
+                raise HubError(f"Not sent: {type(error).__name__}: {error}") from error
+            tab.messages.append(message)
+            await self._emit({"type": "message", "id": tab.id, "message": message})
+            await self._changed(tab)
+
+    async def interrupt(self, tab_id: str) -> None:
+        """Stops the turn that runs now, and returns when it ended."""
+        tab = self.tab(tab_id)
+        if tab.connection is None or not tab.busy:
+            return
+        tab.interrupted = True
+        self._refuse(tab, "The operator stopped the turn.")
+        await tab.connection.interrupt()
+        try:
+            await asyncio.wait_for(tab.idle.wait(), STOP_SECONDS)
+        except TimeoutError:
+            raise HubError("The turn did not stop in time.") from None
+
+    async def stop_all(self) -> None:
+        busy = [tab.id for tab in self.tabs.values() if tab.busy]
+        results = await asyncio.gather(*map(self.interrupt, busy), return_exceptions=True)
+        failed = [result for result in results if isinstance(result, Exception)]
+        if failed:
+            raise HubError(f"{len(failed)} of {len(busy)} turns did not stop.")
+
+    async def decide(
+        self,
+        tab_id: str,
+        request_id: str,
+        *,
+        allow: bool,
+        answers: dict[str, Any] | None = None,
+    ) -> None:
+        """The operator's click on a permission or question card."""
+        tab = self.tab(tab_id)
+        if request_id not in tab.asks:
+            raise HubError("That request no longer waits.")
+        request, future = tab.asks.pop(request_id)
+        updated = None
+        if allow and request["tool"] == QUESTION:
+            updated = request["input"] | {"answers": answers or {}}
+        if not future.done():
+            future.set_result({"allow": allow, "input": updated, "message": ""})
+        await self._emit({"type": "answered", "id": tab.id, "request_id": request_id})
+        await self._changed(tab)
+
+    # workers
+
+    def _check_trust(self, folder: Path) -> None:
+        # the SDK shows no trust dialog, so the app must not enter an untrusted folder
+        if not self._trusted(folder):
+            raise HubError(
+                f"Claude Code does not trust {folder} yet. Run `claude` there once, accept "
+                "the prompt, then try again."
+            )
+
+    async def _connect(self, tab: Tab, *, resume: str | None, fork: bool = False) -> None:
+        async with self._opening:
+            await self._make_room()
+
+            async def on_event(event: Event) -> None:
+                await self._event(tab, event)
+
+            async def ask(tool: str, data: dict[str, Any]) -> dict[str, Any]:
+                return await self._ask(tab, tool, data)
+
+            opening = Opening(cwd=tab.cwd, session_id=tab.id, resume=resume, fork=fork)
+            tab.connection = await self.driver.open(opening, on_event, ask)
+            tab.readonly = False
+        self._remember(tab.id)
+
+    async def _make_room(self) -> None:
+        live = [tab for tab in self.tabs.values() if tab.connection is not None]
+        if len(live) < self._max:
+            return
+        idle = [tab for tab in live if not tab.busy and not tab.asks]
+        if not idle:
+            raise HubError(f"{self._max} workers are busy. Stop one or wait.")
+        oldest = min(idle, key=lambda tab: tab.used)
+        await self._disconnect(oldest)
+        await self._changed(oldest)
+
+    async def _disconnect(self, tab: Tab) -> None:
+        self._refuse(tab, "The workspace closed this session.")
+        connection, tab.connection = tab.connection, None
+        tab.busy, tab.draft = False, ""
+        tab.idle.set()
+        if connection is not None:
+            await connection.close()
+
+    def _refuse(self, tab: Tab, why: str) -> None:
+        for _, future in tab.asks.values():
+            if not future.done():
+                future.set_result({"allow": False, "input": None, "message": why})
+        tab.asks.clear()
+
+    async def _ask(self, tab: Tab, tool: str, data: dict[str, Any]) -> dict[str, Any]:
+        request_id = str(uuid.uuid4())
+        request = {"request_id": request_id, "tool": tool, "input": data}
+        future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+        tab.asks[request_id] = (request, future)
+        await self._emit({"type": "ask", "id": tab.id, "request": request})
+        await self._changed(tab)
+        try:
+            return await future
+        finally:
+            tab.asks.pop(request_id, None)
+
+    async def _event(self, tab: Tab, event: Event) -> None:
+        kind = event["type"]
+        tab.used = time.monotonic()
+        if kind == "delta":
+            tab.draft += event["text"]
+            await self._emit({"type": "delta", "id": tab.id, "text": event["text"]})
+        elif kind == "assistant":
+            message = {
+                "id": event.get("id") or str(uuid.uuid4()),
+                "role": "assistant",
+                "blocks": event["blocks"],
+                "at": time.time(),
+            }
+            tab.draft = ""
+            tab.messages.append(message)
+            await self._emit({"type": "message", "id": tab.id, "message": message})
+        elif kind == "tool_result":
+            history.attach(tab.messages, event["id"], event["text"], event["error"])
+            await self._emit(event | {"id": tab.id, "tool_id": event["id"]})
+        elif kind == "turn_start":
+            tab.busy = True
+            tab.idle.clear()
+            await self._changed(tab)
+        elif kind == "turn_end":
+            tab.busy, tab.draft, tab.fresh = False, "", False
+            tab.failed = event["error"]
+            tab.idle.set()
+            await self._emit(
+                {
+                    "type": "turn_end",
+                    "id": tab.id,
+                    "error": event["error"],
+                    "interrupted": event["interrupted"],
+                    "answer": event.get("answer", ""),
+                }
+            )
+            await self._changed(tab)
+        elif kind == "closed":
+            self._refuse(tab, "The session ended.")
+            was_busy = tab.busy
+            tab.connection, tab.busy, tab.draft = None, False, ""
+            tab.failed = event["error"] or "The session ended."
+            tab.idle.set()
+            if was_busy:
+                await self._emit(
+                    {"type": "turn_end", "id": tab.id, "error": tab.failed, "interrupted": False}
+                )
+            await self._changed(tab)

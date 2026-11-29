@@ -1,0 +1,158 @@
+"""The workspace server: the built GUI and one WebSocket, on this computer only."""
+
+from __future__ import annotations
+
+import asyncio
+import hmac
+import json
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from loguru import logger
+
+from .. import settings, terminal
+from ..routes import LocalOnly
+from . import history
+from .driver import SdkDriver
+from .hub import Hub, HubError
+from .orchestrator import MODEL, Orchestrator, SdkBrain
+
+PORT = 7861
+STATIC = Path(__file__).parent / "static"
+AUTH_SECONDS = 5.0
+UNBUILT = "The GUI is not built. Run: cd ui && npm install && npm run build"
+POLICY = (
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+    "font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+)
+
+
+async def command(hub: Hub, agent: Orchestrator, data: dict[str, Any], reply: Any) -> None:
+    """One request of the GUI. Changes reach every browser through the hub."""
+    match data.get("type"):
+        case "list":
+            rows = await asyncio.to_thread(
+                history.recent, automated=bool(data.get("automated")), own=hub.own()
+            )
+            await reply({"type": "sessions", "key": data.get("key"), "sessions": rows})
+        case "open":
+            tab = await hub.open(str(data["id"]), str(data.get("title") or ""))
+            await reply({"type": "focus", "id": tab.id})
+        case "new":
+            tab = await hub.new(str(data["folder"]))
+            await reply({"type": "focus", "id": tab.id})
+        case "fork":
+            tab = await hub.fork(str(data["id"]))
+            await reply({"type": "focus", "id": tab.id})
+        case "send":
+            await hub.send(str(data["id"]), str(data["text"]))
+            agent.typed(str(data["id"]), str(data["text"]))
+        case "agent":
+            await agent.hear(str(data["text"]))
+        case "interrupt":
+            await hub.interrupt(str(data["id"]))
+        case "stop_all":
+            await hub.stop_all()
+        case "decide":
+            await hub.decide(
+                str(data["id"]),
+                str(data["request_id"]),
+                allow=data.get("allow") is True,
+                answers=data.get("answers"),
+            )
+        case "close":
+            await hub.close(str(data["id"]))
+        case other:
+            raise HubError(f"Unknown request: {other}")
+
+
+def create(hub: Hub, agent: Orchestrator, *, token: str, port: int) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> Any:
+        yield
+        await agent.close()
+        await hub.shutdown()
+
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(LocalOnly, port=port)
+
+    @app.get("/")
+    async def page() -> HTMLResponse:
+        index = STATIC / "index.html"
+        if not index.exists():
+            return HTMLResponse(UNBUILT, status_code=503)
+        html = index.read_text(encoding="utf-8").replace("{{TOKEN}}", token)
+        return HTMLResponse(html, headers={"content-security-policy": POLICY})
+
+    app.mount("/assets", StaticFiles(directory=STATIC / "assets", check_dir=False))
+
+    @app.websocket("/ws")
+    async def socket(websocket: WebSocket) -> None:
+        await websocket.accept()
+        try:
+            first = await asyncio.wait_for(websocket.receive_json(), AUTH_SECONDS)
+            given = str(first.get("token", ""))
+        except (TimeoutError, ValueError, AttributeError, WebSocketDisconnect):
+            given = ""
+        if not hmac.compare_digest(given.encode(), token.encode()):
+            await websocket.close(code=1008)
+            return
+        writing = asyncio.Lock()
+
+        async def reply(event: dict[str, Any]) -> None:
+            async with writing:
+                await websocket.send_text(json.dumps(event, default=str))
+
+        async def run(data: dict[str, Any]) -> None:
+            try:
+                await command(hub, agent, data, reply)
+            except HubError as error:
+                await reply({"type": "error", "text": str(error)})
+            except Exception as error:
+                logger.exception("workspace: a request failed")
+                await reply({"type": "error", "text": f"{type(error).__name__}: {error}"})
+
+        # each request is its own task: a stop must not wait behind a slow request
+        tasks: set[asyncio.Task[None]] = set()
+        hub.listen(reply)
+        try:
+            tabs = [t.full() for t in hub.tabs.values()]
+            state = {"log": agent.log, "busy": agent.busy}
+            await reply({"type": "snapshot", "tabs": tabs, "agent": state})
+            while True:
+                data = await websocket.receive_json()
+                if isinstance(data, dict):
+                    task = asyncio.create_task(run(data))
+                    tasks.add(task)
+                    task.add_done_callback(tasks.discard)
+        except (WebSocketDisconnect, ValueError):
+            pass
+        finally:
+            hub.drop(reply)
+
+    return app
+
+
+def serve() -> None:
+    import uvicorn
+
+    port = int(os.environ.get("VOICE_RELAY_WORKSPACE_PORT") or PORT)
+    hub = Hub(
+        SdkDriver(model=os.environ.get("VOICE_RELAY_WORKSPACE_MODEL") or None),
+        trusted=terminal.trusted,
+        own=settings.CONFIG_DIR / "workspace-sessions.json",
+    )
+    model = os.environ.get("VOICE_RELAY_ORCHESTRATOR_MODEL") or MODEL
+
+    async def brain(orchestrator: Orchestrator) -> SdkBrain:
+        folder = settings.CONFIG_DIR / "orchestrator"
+        return await SdkBrain.start(orchestrator, model=model, folder=folder)
+
+    app = create(hub, Orchestrator(hub, brain), token=settings.token(), port=port)
+    print(f"voice workspace: http://{settings.HOST}:{port}/")
+    uvicorn.run(app, host=settings.HOST, port=port)

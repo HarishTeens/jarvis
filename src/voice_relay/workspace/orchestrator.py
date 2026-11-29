@@ -1,0 +1,441 @@
+"""The orchestrator: a Claude Code session whose only tools are the workspace's. It hears the
+operator and the workers' news, moves the GUI and passes work on.
+
+The rules that must hold are here in code, not only in its prompt: it can start, send or stop
+work only while it answers the operator, the server itself forwards the operator's words, and
+it has no tool that approves a permission."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import shutil
+import time
+import uuid
+from collections.abc import Awaitable, Callable
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Protocol
+
+from claude_agent_sdk import (
+    ClaudeAgentOptions,
+    ClaudeSDKClient,
+    PermissionResultDeny,
+    ResultMessage,
+    create_sdk_mcp_server,
+    tool,
+)
+from loguru import logger
+
+from .. import terminal
+from . import history
+from .hub import QUESTION, Hub, HubError
+
+MODEL = "haiku"
+SERVER = "app"
+PROMPT = Path(__file__).parent / "orchestrator.md"
+RECENT_UTTERANCES = 6  # an older message can no longer be sent on
+ANSWER_CHARS = 6000
+READ_CHARS = 9000
+LISTED = 30
+LOG_KEPT = 200
+CONTEXT_HEAD = "[Context added by the workspace orchestrator, not the operator's words]"
+
+
+class Brain(Protocol):
+    async def turn(self, message: str) -> None: ...
+    async def close(self) -> None: ...
+
+
+def clip(text: str, chars: int) -> str:
+    return text if len(text) <= chars else f"{text[:chars]}\n(cut)"
+
+
+def brief(title: str, words: int = 6) -> str:
+    """A title short enough to say: some sessions are titled by their whole first message."""
+    parts = title.split()
+    short = " ".join(parts[:words]).rstrip(".,:;")
+    return f"{short}…" if len(parts) > words else short
+
+
+def moment(value: str) -> float:
+    """A local date or date and time, as seconds."""
+    try:
+        return datetime.fromisoformat(value).astimezone().timestamp()
+    except ValueError:
+        raise HubError(f"Expected a local date such as 2026-01-31, got {value!r}.") from None
+
+
+def transcript(messages: list[dict[str, Any]], chars: int = READ_CHARS) -> str:
+    """The first request, then as many of the newest messages as fit. Tool calls by name."""
+    lines = []
+    for message in messages:
+        who = "Operator" if message["role"] == "user" else "Claude Code"
+        text = " ".join(b["text"] for b in message["blocks"] if b["type"] == "text")
+        tools = ", ".join(b["name"] for b in message["blocks"] if b["type"] == "tool")
+        said = " ".join(part for part in (clip(text, 1500), tools and f"[tools: {tools}]") if part)
+        lines.append(f"{who}: {said}")
+    if not lines:
+        return "(no messages)"
+    kept: list[str] = []
+    size = 0
+    for line in reversed(lines[1:]):
+        if size + len(line) > chars:
+            break
+        kept.insert(0, line)
+        size += len(line)
+    omitted = len(lines) - 1 - len(kept)
+    gap = [f"({omitted} messages omitted)"] if omitted else []
+    return "\n\n".join([lines[0], *gap, *kept])
+
+
+class Orchestrator:
+    def __init__(self, hub: Hub, brain: Callable[[Orchestrator], Awaitable[Brain]]) -> None:
+        self.hub = hub
+        self.log: list[dict[str, Any]] = []
+        self.busy = False
+        self._make_brain = brain
+        self._brain: Brain | None = None
+        self._words: dict[str, str] = {}  # utterance id: the operator's words
+        self._sent: set[tuple[str, str]] = set()  # (utterance id, session id)
+        self._count = 0
+        self._operator: list[str] = []  # ids that wait for a turn
+        self._events: list[str] = []
+        self._typed: list[str] = []
+        self._by_operator = False  # the turn that runs now answers the operator
+        self._spoke = False
+        self._worker: asyncio.Task[None] | None = None
+        hub.listen(self.on_hub)
+
+    # input
+
+    async def hear(self, text: str) -> None:
+        text = text.strip()
+        if not text:
+            return
+        self._count += 1
+        uid = f"u{self._count}"
+        self._words[uid] = text
+        self._operator.append(uid)
+        await self._note("operator", text)
+        self._wake()
+
+    def typed(self, tab_id: str, text: str) -> None:
+        """The operator typed into a tab. Context for the next turn; it wakes nothing."""
+        if self._count:
+            self._typed.append(f"In {self._name(tab_id)}: {clip(text, 500)}")
+            del self._typed[:-10]
+
+    async def on_hub(self, event: dict[str, Any]) -> None:
+        """News of the workers. Nothing is spent before the operator first talks to it."""
+        if not self._count:
+            return
+        kind = event["type"]
+        if kind == "ask":
+            request = event["request"]
+            detail = clip(json.dumps(request["input"]), 800)
+            what = "asks a question" if request["tool"] == QUESTION else "waits for an approval"
+            line = f"{self._name(event['id'])} {what} ({request['tool']}): {detail}"
+        elif kind == "turn_end" and not event.get("interrupted"):
+            name = self._name(event["id"])
+            if event.get("error"):
+                line = f"{name} failed: {event['error']}"
+            else:
+                answer = clip(event.get("answer", ""), ANSWER_CHARS)
+                line = f"{name} finished. Final answer:\n{answer}"
+        else:
+            return
+        self._events.append(line)
+        self._wake()
+
+    def _name(self, tab_id: str) -> str:
+        tab = self.hub.tabs.get(tab_id)
+        return f'session "{tab.title}" (id {tab_id})' if tab else f"session {tab_id}"
+
+    # turns
+
+    def _wake(self) -> None:
+        if self._worker is None or self._worker.done():
+            self._worker = asyncio.create_task(self._run())
+
+    async def drain(self) -> None:
+        while self._worker is not None and not self._worker.done():
+            await self._worker
+
+    async def _run(self) -> None:
+        while self._operator or self._events:
+            message, by_operator = self._next()
+            self._by_operator, self._spoke = by_operator, False
+            await self._set_busy(True)
+            try:
+                if self._brain is None:
+                    self._brain = await self._make_brain(self)
+                await self._brain.turn(message)
+                if by_operator and not self._spoke:
+                    await self._note("error", "The agent ended its turn without a reply.")
+            except Exception as error:
+                logger.exception("workspace: the orchestrator failed")
+                await self._note("error", f"The agent failed: {type(error).__name__}: {error}")
+                await self._reset_brain()
+            finally:
+                self._by_operator = False
+                await self._set_busy(False)
+
+    def _next(self) -> tuple[str, bool]:
+        """The operator goes first and alone; events that wait are merged into one message."""
+        parts = [f"Time: {datetime.now().astimezone():%A %Y-%m-%d %H:%M %Z}"]
+        if self._typed:
+            parts.append("<typed>\n" + "\n".join(self._typed) + "\n</typed>")
+            self._typed = []
+        if self._operator:
+            ids, self._operator = self._operator, []
+            parts += [f'<operator id="{uid}">{self._words[uid]}</operator>' for uid in ids]
+            return "\n\n".join(parts), True
+        events, self._events = self._events, []
+        parts.append("<events>\n" + "\n\n".join(events) + "\n</events>")
+        return "\n\n".join(parts), False
+
+    async def _set_busy(self, busy: bool) -> None:
+        self.busy = busy
+        await self.hub.broadcast({"type": "agent_busy", "busy": busy})
+
+    async def _note(self, who: str, text: str) -> None:
+        line = {"id": str(uuid.uuid4()), "who": who, "text": text, "at": time.time()}
+        self.log.append(line)
+        del self.log[:-LOG_KEPT]
+        await self.hub.broadcast({"type": "agent_line", "line": line})
+
+    async def _reset_brain(self) -> None:
+        brain, self._brain = self._brain, None
+        if brain is not None:
+            try:
+                await brain.close()
+            except Exception:
+                logger.exception("workspace: the orchestrator did not close")
+
+    async def close(self) -> None:
+        if self._worker is not None:
+            self._worker.cancel()
+        await self._reset_brain()
+
+    # tools
+
+    def _operator_only(self) -> None:
+        if not self._by_operator:
+            raise HubError(
+                "Refused: work starts or stops only when the operator asks. This turn "
+                "answers worker events. Tell the operator and wait."
+            )
+
+    async def list_sessions(self, since: str = "", until: str = "", query: str = "") -> str:
+        own = self.hub.own()
+        if since or until:
+            start = moment(since) if since else 0.0
+            end = moment(until) if until else time.time() + 86400
+            rows = await asyncio.to_thread(history.sessions, start, end, own=own, limit=500)
+        else:
+            rows = await asyncio.to_thread(history.recent, own=own)
+        known = {row["id"] for row in rows}
+        if not (since or until):  # tabs with no transcript yet
+            rows = [
+                {"id": t.id, "title": t.title, "cwd": t.cwd, "last": time.time()}
+                for t in self.hub.tabs.values()
+                if t.id not in known
+            ] + rows
+        words = query.lower().split()
+        rows = [r for r in rows if all(w in f"{r['title']} {r['cwd']}".lower() for w in words)]
+        shown = []
+        for row in rows[:LISTED]:
+            tab = self.hub.tabs.get(row["id"])
+            shown.append(
+                {
+                    "id": row["id"],
+                    "title": row["title"][:120],
+                    "folder": row["cwd"],
+                    "last_used": f"{datetime.fromtimestamp(row['last']):%a %Y-%m-%d %H:%M}",
+                    "tab": tab.state() if tab else "not open",
+                }
+            )
+        return json.dumps({"total": len(rows), "sessions": shown})
+
+    async def read_session(self, session_id: str) -> str:
+        tab = self.hub.tabs.get(session_id)
+        messages = tab.messages if tab else await asyncio.to_thread(history.messages, session_id)
+        waits = f"\n\nWaiting for the operator: {len(tab.asks)}" if tab and tab.asks else ""
+        return f"<transcript>\n{transcript(messages)}\n</transcript>{waits}"
+
+    async def open_tab(self, session_id: str) -> str:
+        tab = await self.hub.open(session_id, await asyncio.to_thread(history.title, session_id))
+        await self.hub.focus(tab.id)
+        readonly = " It runs in another process, so it is read-only." if tab.readonly else ""
+        return f"Open and shown: {tab.title}.{readonly}"
+
+    async def focus_tab(self, session_id: str) -> str:
+        self.hub.tab(session_id)
+        await self.hub.focus(session_id)
+        return "Shown."
+
+    async def start_session(self, folder: str) -> str:
+        self._operator_only()
+        path = Path(folder).expanduser()
+        if not path.is_absolute():
+            rows = await asyncio.to_thread(history.recent)
+            roots = {Path(r["cwd"]).parent for r in rows if r["cwd"]}
+            found = terminal.choose(folder, roots)
+            if isinstance(found, str):
+                raise HubError(found)
+            path = found
+        tab = await self.hub.new(str(path))
+        await self.hub.focus(tab.id)
+        return f"New session {tab.id} in {tab.cwd}. It starts with the first send."
+
+    async def send(self, session_id: str, utterance_ids: list[str], context: str = "") -> str:
+        self._operator_only()
+        recent = list(self._words)[-RECENT_UTTERANCES:]
+        if not utterance_ids or any(uid not in recent for uid in utterance_ids):
+            raise HubError(f"utterance_ids: expected one or more of {', '.join(recent)}.")
+        ids = sorted(set(utterance_ids), key=recent.index)
+        if all((uid, session_id) in self._sent for uid in ids):
+            raise HubError("Already sent to that session.")
+        if session_id not in self.hub.tabs:
+            await self.hub.open(session_id, await asyncio.to_thread(history.title, session_id))
+        await self.hub.focus(session_id)  # the operator sees where it goes before it goes
+        text = "\n".join(self._words[uid] for uid in ids)
+        if context.strip():
+            text += f"\n\n{CONTEXT_HEAD}\n{context.strip()}"
+        await self.hub.send(session_id, text)
+        self._sent.update((uid, session_id) for uid in ids)
+        await self._done(f"Sent to {brief(self.hub.tab(session_id).title)}.")
+        return "Sent. The answer arrives later as an event."
+
+    async def interrupt(self, session_id: str) -> str:
+        self._operator_only()
+        if not self.hub.tab(session_id).busy:
+            return "That session is not working."
+        await self.hub.interrupt(session_id)
+        await self._done(f"Stopped {brief(self.hub.tab(session_id).title)}.")
+        return "Stopped. Work can be partly done."
+
+    async def _done(self, text: str) -> None:
+        """A confirmation from the server: it says only what happened, whatever the model says."""
+        self._spoke = True
+        await self._note("status", text)
+
+    async def say(self, text: str, tab: str = "") -> str:
+        if tab:
+            if tab not in self.hub.tabs:
+                raise HubError("tab: that session is not open. Call open_tab first.")
+            await self.hub.focus(tab)
+        self._spoke = True
+        await self._note("agent", text)
+        return "Said."
+
+
+def _schema(required: tuple[str, ...] = (), **properties: str | dict[str, Any]) -> dict[str, Any]:
+    shaped = {
+        name: {"type": "string", "description": p} if isinstance(p, str) else p
+        for name, p in properties.items()
+    }
+    return {"type": "object", "properties": shaped, "required": list(required)}
+
+
+SESSION = "A session id from list_sessions."
+ONE_SESSION = _schema(("session_id",), session_id=SESSION)
+TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
+    "list_sessions": (
+        "Finds sessions. With since or until: those with a message in that range. With "
+        "neither: open tabs and all sessions, the latest first.",
+        _schema(
+            since="Local date or date-time, inclusive, for example 2026-01-30.",
+            until="Local date or date-time, exclusive. Yesterday is since yesterday, until today.",
+            query="Words that must be in the title or folder.",
+        ),
+    ),
+    "read_session": ("Reads a session's conversation.", ONE_SESSION),
+    "open_tab": ("Opens a session as a tab and shows it.", ONE_SESSION),
+    "focus_tab": ("Shows an open tab.", ONE_SESSION),
+    "start_session": (
+        "Makes a new session tab in a project folder. Only after the operator agrees.",
+        _schema(("folder",), folder="An absolute path, or a project folder name."),
+    ),
+    "send": (
+        "Shows the session and sends it the operator's own words, with your context apart.",
+        _schema(
+            ("session_id", "utterance_ids"),
+            session_id=SESSION,
+            utterance_ids={
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Ids of the operator messages that make up the request.",
+            },
+            context="Only what the worker needs and cannot know from those words.",
+        ),
+    ),
+    "interrupt": ("Stops a session's running turn.", ONE_SESSION),
+    "say": (
+        "Says a line to the operator. The only way they hear you.",
+        _schema(
+            ("text",),
+            text="One crisp spoken sentence, 12 words or fewer unless detail was asked for.",
+            tab="Session id the line is about.",
+        ),
+    ),
+}
+
+
+def sdk_tools(orchestrator: Orchestrator) -> list[Any]:
+    def build(name: str, description: str, schema: dict[str, Any]) -> Any:
+        async def handler(args: dict[str, Any]) -> dict[str, Any]:
+            try:
+                text = await getattr(orchestrator, name)(**args)
+                return {"content": [{"type": "text", "text": text}]}
+            except Exception as error:  # the model must hear why a tool failed
+                if not isinstance(error, HubError):
+                    logger.exception("workspace: tool {} failed", name)
+                return {"content": [{"type": "text", "text": str(error)}], "is_error": True}
+
+        return tool(name, description, schema)(handler)
+
+    return [build(name, *spec) for name, spec in TOOLS.items()]
+
+
+class SdkBrain:
+    def __init__(self, client: ClaudeSDKClient) -> None:
+        self._client = client
+
+    @classmethod
+    async def start(cls, orchestrator: Orchestrator, *, model: str, folder: Path) -> SdkBrain:
+        async def refuse(name: str, data: dict[str, Any], context: Any) -> Any:
+            return PermissionResultDeny(message="The orchestrator has only the workspace tools.")
+
+        folder.mkdir(parents=True, exist_ok=True)
+        client = ClaudeSDKClient(
+            ClaudeAgentOptions(
+                cwd=str(folder),
+                cli_path=shutil.which("claude"),
+                model=model,
+                effort="low",
+                system_prompt=PROMPT.read_text(encoding="utf-8"),
+                tools=[],  # no shell, files or web
+                mcp_servers={SERVER: create_sdk_mcp_server(SERVER, tools=sdk_tools(orchestrator))},
+                strict_mcp_config=True,
+                allowed_tools=[f"mcp__{SERVER}__{name}" for name in TOOLS],
+                setting_sources=[],  # no user plugins, hooks or allow rules
+                permission_mode="default",
+                can_use_tool=refuse,
+                env={"ENABLE_TOOL_SEARCH": "false"},
+                # its conversation is not a session of the operator's work
+                extra_args={"no-session-persistence": None},
+            )
+        )
+        await client.connect()
+        return cls(client)
+
+    async def turn(self, message: str) -> None:
+        await self._client.query(message)
+        async for reply in self._client.receive_response():
+            if isinstance(reply, ResultMessage) and reply.is_error:
+                raise RuntimeError(reply.result or reply.subtype)
+
+    async def close(self) -> None:
+        await self._client.disconnect()

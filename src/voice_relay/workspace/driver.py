@@ -1,0 +1,173 @@
+"""How the app runs a Claude Code session. All session control goes through `Driver`, so the
+Agent SDK can be swapped for another way of running Claude Code."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import shutil
+import subprocess
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from claude_agent_sdk import (
+    AssistantMessage,
+    ClaudeAgentOptions,
+    ClaudeSDKClient,
+    PermissionResultAllow,
+    PermissionResultDeny,
+    ResultMessage,
+    SystemMessage,
+    UserMessage,
+)
+from claude_agent_sdk.types import StreamEvent, TextBlock, ToolResultBlock, ToolUseBlock
+
+from .history import result_text
+
+Event = dict[str, Any]
+OnEvent = Callable[[Event], Awaitable[None]]
+# (tool, input) -> {"allow": bool, "message": str, "input": dict | None}
+Ask = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
+
+
+@dataclass
+class Opening:
+    cwd: str
+    session_id: str
+    resume: str | None = None
+    fork: bool = False
+
+
+class Connection(Protocol):
+    async def send(self, text: str) -> None: ...
+    async def interrupt(self) -> None: ...
+    async def close(self) -> None: ...
+
+
+class Driver(Protocol):
+    async def open(self, opening: Opening, on_event: OnEvent, ask: Ask) -> Connection: ...
+    async def elsewhere(self) -> set[str]:
+        """The ids of the sessions that run now. The hub asks only about sessions it has no
+        connection to, so each of these runs in another process."""
+        ...
+
+
+def events(message: Any) -> list[Event]:
+    """One SDK message as app events. Subagent messages are left out."""
+    if getattr(message, "parent_tool_use_id", None) is not None:
+        return []
+    if isinstance(message, StreamEvent):
+        delta = message.event.get("delta", {})
+        if message.event.get("type") == "content_block_delta" and delta.get("type") == "text_delta":
+            return [{"type": "delta", "text": delta["text"]}]
+        return []
+    if isinstance(message, SystemMessage):
+        return [{"type": "turn_start"}] if message.subtype == "init" else []
+    if isinstance(message, AssistantMessage):
+        shown: list[dict[str, Any]] = []
+        for block in message.content:
+            if isinstance(block, TextBlock):
+                shown.append({"type": "text", "text": block.text})
+            elif isinstance(block, ToolUseBlock):
+                shown.append(
+                    {"type": "tool", "id": block.id, "name": block.name, "input": block.input}
+                )
+        return [{"type": "assistant", "id": message.uuid, "blocks": shown}] if shown else []
+    if isinstance(message, UserMessage) and isinstance(message.content, list):
+        return [
+            {
+                "type": "tool_result",
+                "id": block.tool_use_id,
+                "text": result_text(block.content),
+                "error": bool(block.is_error),
+            }
+            for block in message.content
+            if isinstance(block, ToolResultBlock)
+        ]
+    if isinstance(message, ResultMessage):
+        interrupted = str(message.terminal_reason or "").startswith("aborted")
+        return [
+            {
+                "type": "turn_end",
+                "interrupted": interrupted,
+                "error": "" if interrupted or not message.is_error else str(message.subtype),
+                "answer": message.result or "",
+                "cost": message.total_cost_usd,
+            }
+        ]
+    return []
+
+
+class SdkConnection:
+    def __init__(self, client: ClaudeSDKClient, on_event: OnEvent) -> None:
+        self._client = client
+        self._on_event = on_event
+        self._reader = asyncio.create_task(self._read())
+
+    async def _read(self) -> None:
+        try:
+            async for message in self._client.receive_messages():
+                for event in events(message):
+                    await self._on_event(event)
+            await self._on_event({"type": "closed", "error": ""})
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:  # the process can die in many ways; the tab must say so
+            await self._on_event({"type": "closed", "error": f"{type(error).__name__}: {error}"})
+
+    async def send(self, text: str) -> None:
+        await self._client.query(text)
+
+    async def interrupt(self) -> None:
+        await self._client.interrupt()
+
+    async def close(self) -> None:
+        self._reader.cancel()
+        await self._client.disconnect()
+
+
+class SdkDriver:
+    def __init__(self, *, model: str | None = None) -> None:
+        self.cli = shutil.which("claude")
+        self.model = model
+
+    async def open(self, opening: Opening, on_event: OnEvent, ask: Ask) -> SdkConnection:
+        async def can_use_tool(name: str, data: dict[str, Any], context: Any) -> Any:
+            decision = await ask(name, data)
+            if decision["allow"]:
+                return PermissionResultAllow(updated_input=decision.get("input"))
+            return PermissionResultDeny(message=decision.get("message") or "The operator said no.")
+
+        new = opening.resume is None or opening.fork
+        client = ClaudeSDKClient(
+            ClaudeAgentOptions(
+                cwd=opening.cwd,
+                cli_path=self.cli,
+                model=self.model,
+                resume=opening.resume,
+                fork_session=opening.fork,
+                session_id=opening.session_id if new else None,
+                # never inherit a bypass mode from the settings: each approval reaches the GUI
+                permission_mode="default",
+                can_use_tool=can_use_tool,
+                include_partial_messages=True,
+                system_prompt={"type": "preset", "preset": "claude_code"},
+                env={"VOICE_RELAY_LINK": "0"},
+            )
+        )
+        await client.connect()
+        return SdkConnection(client, on_event)
+
+    async def elsewhere(self) -> set[str]:
+        if self.cli is None:
+            return set()
+
+        def listed() -> set[str]:
+            out = subprocess.run(
+                [self.cli, "agents", "--json"], capture_output=True, text=True, timeout=15
+            )
+            rows = json.loads(out.stdout)
+            return {r["sessionId"] for r in rows}
+
+        return await asyncio.to_thread(listed)

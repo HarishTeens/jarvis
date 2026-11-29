@@ -1,0 +1,360 @@
+# Feature spec: voice workspace
+
+Status: approved, in progress · 2026-11-29
+
+## 1. Vision
+
+One web application that you talk to. Behind it, a Claude Code **orchestrator** session
+manages Claude Code **worker** sessions. Workers appear as chat tabs in a GUI instead of
+terminal windows. The orchestrator moves the GUI, passes on your instructions, draws on a
+scratchpad and tells you only what you need to hear.
+
+There is no separate agent model. Speech recognition is local Whisper, and the voice is
+local Kokoro.
+
+## 2. User stories and acceptance criteria
+
+### 2.1 Recall past work
+
+> "What sessions was I working on yesterday?"
+
+- The app finds the sessions with at least one message yesterday, in local time, across all
+  projects. A session that was also used today still counts.
+- It opens a tab for each, with its conversation history, without starting a Claude process.
+- It speaks one short summary per session and brings that tab forward as it starts speaking
+  about it. A summary says what the goal was, where it stopped and what is waiting on you.
+- With more than 5 sessions, it gives a one-line overview and asks which to go through.
+  All of them are listed in the sidebar.
+- Speaking over it stops the speech, and later tab switches from that tour are cancelled.
+- The orchestrator's own sessions and subagent transcripts are left out.
+
+### 2.0 How it speaks
+
+Every spoken reply is as short and crisp as it can be: usually one sentence of 12 words or
+fewer, result or question first, with no preamble, recap or offers. Failures, risks and
+what waits on you are never dropped to save words. It says more only when you ask.
+
+### 2.2 Send an instruction
+
+> "Hey, let's rerun the tests on the scraper in dev."
+
+- The orchestrator picks the target session. If two or more fit, it asks.
+- The app switches to that tab, then sends. If the session is not running, it is resumed.
+- The message holds **your words as transcribed**, plus any context the orchestrator adds,
+  in a separate, labelled block. The chat view shows both exactly as sent. The server takes
+  your words from the transcript by ID, so the orchestrator cannot rewrite them.
+- "All the required input" means context such as which environment, or what "it" refers to.
+  If something required is missing and the history does not settle it, it asks. It does not
+  guess.
+- If no session fits, it proposes a project folder and starts a new session after you agree.
+
+### 2.3 Scratchpad
+
+- The orchestrator can show Markdown, tables, code, Mermaid diagrams and HTML/SVG drawings
+  in a panel beside the chat.
+- It uses the panel when you ask ("draw me that flow"), and on its own when something does
+  not work as speech: a comparison, a diagram, a list of more than a few items, code.
+- It says in one sentence what it put there. It does not read the content aloud.
+- It can update an item in place. Earlier versions stay in a history list.
+- It can show text from a worker without retyping it, by referring to the message ID.
+
+### 2.3.1 Shared Excalidraw canvas
+
+> "Let's brainstorm the pipeline. Draw what we have, I'll mark it up."
+
+- The panel has an [Excalidraw](https://github.com/excalidraw/excalidraw) canvas (open
+  source, MIT) that you and the orchestrator both edit while you talk.
+- You use it as normal Excalidraw. The orchestrator adds, changes and connects elements,
+  and can start a diagram from Mermaid, which becomes editable elements.
+- The orchestrator reads the current canvas, including your edits, so "this box" or "what I
+  just circled" works. It gets your selection and a list of what changed since it last
+  looked, plus an image when layout or freehand strokes matter.
+- Its edits are changes to single elements, never a replacement of the whole scene. Your
+  concurrent edits survive. It does not delete or restyle your elements unless you ask,
+  and one undo reverts one of its edits.
+- Canvas edits do not wake the orchestrator. It looks when you speak or type to it.
+- Boards are saved on this computer, can be named and reopened, and export to PNG or
+  `.excalidraw`.
+- Excalidraw's own multi-user sharing service is not used. The app server syncs the browser
+  and the orchestrator, and the canvas content stays local apart from what Claude reads.
+
+### 2.4 Live updates
+
+- The orchestrator receives what every managed worker says: all final answers, questions and
+  errors, plus short progress digests.
+- It decides what is worth saying. Silence is a valid result.
+- It always tells you when a worker: needs a permission or an answer, fails, finishes a task
+  you gave it, or reports a risk such as data loss, a failing test or a push.
+- It does not talk over you. Updates wait for a pause. Updates that arrive together are
+  merged.
+- Tabs show a state badge (working, needs you, failed, done, unread) whether or not anything
+  is spoken. Nothing is lost because it was not spoken.
+- You can tune it by voice: "only tell me when things finish", "mute the scraper", "what
+  did I miss?"
+
+### 2.5 Stop and redirect
+
+- "Also do X" sends a message to the running worker. It is picked up between tool calls.
+- "Stop" interrupts the worker's turn. "Stop, do Y instead" interrupts, waits for the turn
+  to end, then sends Y.
+- A Stop button on each tab and a "Stop all" button work without the orchestrator.
+- Talking over the voice stops the speech only. It never stops a worker by itself.
+- After an interruption, the next message tells the worker to check the current state before
+  it retries anything, since work can be partly done.
+
+### 2.6 Permissions and questions
+
+- A worker's permission request or question appears as a card in its tab, and is announced.
+- In v1 you approve **by clicking**. A misheard word must not approve an action. Questions
+  can be answered by voice or by clicking.
+- The orchestrator has no tool that approves a permission.
+- Risky actions are enforced by Claude Code's permission rules and this card, not only by
+  the orchestrator's prompt. The app never turns on bypass-permissions mode.
+
+## 3. Screen layout
+
+```
+┌─────────────┬─────────────────────────────────────────────────────┐
+│ voice agent │ Scraper optimisation │ MR review │ Latency alerts   │
+│   (avatar)  ├─────────────────────────────────────────────────────┤
+│  [on / off] │ worker messages on the left                         │
+│  [ Canvas ] │                              your messages on the   │
+├─────────────┤                                            right    │
+│ SESSIONS    │ collapsed tool calls, permission cards              │
+│ ⌄ Today     │                                                     │
+│ ⌄ A day ago │ [ type here ]                          [Send][Stop] │
+│ ⌄ Past week │                                                     │
+│ ⌄ Past month│                                                     │
+│ › Older     │                                                     │
+└─────────────┴─────────────────────────────────────────────────────┘
+```
+
+- The left pane has two equal halves. The top half is the voice agent: on/off and the
+  Canvas button. Live transcript, what the agent said and mute join it with voice.
+- The bottom half lists all sessions, one line each, in collapsible groups by last use:
+  Today, A day ago, Past week, Past month, Over a month ago (closed at first).
+- Tabs carry session titles. The chat takes the rest of the width.
+- The Canvas button swaps the chat area for the canvas and scratchpad of 2.3 and 2.3.1.
+  Selecting a tab or a session goes back to its chat. The orchestrator's `show` tool opens
+  the same view.
+
+Everything you can do by voice can also be done by clicking or typing. Typing in a tab goes
+straight to that worker, and the orchestrator is told. The voice bar can address the
+orchestrator by text too.
+
+## 4. Architecture
+
+```
+browser GUI ── WebRTC (audio) ──┐
+     └──────── WebSocket (UI) ──┤
+                          APP SERVER (Python, 127.0.0.1)
+      Whisper · turn detection · Kokoro · event router · history reader
+                                │
+                          session driver
+              ┌─────────────────┼──────────────────┐
+        ORCHESTRATOR        worker A           worker B
+      (Claude Code, app tools)
+```
+
+### 4.1 Decision: the app server owns the workers
+
+Earlier we tested background sessions with `SendMessage`. For a GUI, the recommendation is
+now to have the server run each session through the Claude Agent SDK for Python.
+
+| Need | Background sessions + `SendMessage` | Server-owned (Agent SDK) |
+| --- | --- | --- |
+| Your words arrive as your turn | No, as a message from another session | Yes |
+| Live chat stream for the GUI | Not provided by these tools | Documented |
+| Permission and question cards | No route found | Documented callback |
+| Interrupt a turn | `claude stop`, then resume (tested) | `interrupt()` (documented, untested here) |
+| Attach from a terminal | `claude attach` | No live attach; resume after the app releases it |
+
+The SDK column comes from the docs, not from tests. Phase 0 checks it. All session access
+goes through one `SessionDriver` interface, so the driver can be swapped (for example for
+`claude -p` with `stream-json`, which we tested for two turns).
+
+References: [Python SDK](https://code.claude.com/docs/en/agent-sdk/python),
+[sessions](https://code.claude.com/docs/en/agent-sdk/sessions),
+[user input](https://code.claude.com/docs/en/agent-sdk/user-input).
+
+### 4.2 Orchestrator
+
+A long-lived Claude Code session with a fast model, low effort and its own system prompt.
+It gets only the app's tools: no shell and no file editing. It never waits for a worker; each
+tool returns at once, and results come back later as events.
+
+| Tool | Purpose |
+| --- | --- |
+| `list_sessions(since, until, query)` | Find sessions by activity time, project or text |
+| `read_session(id, range)` | Read history, newest first, with a size limit |
+| `open_tab(id)` / `focus_tab(id)` | Load a conversation and show it |
+| `start_session(folder, name)` | New worker in a folder |
+| `send(id, utterance_ids, context)` | Send your words and labelled context |
+| `interrupt(id)` | Stop a turn |
+| `say(text, tab?)` | The only way to speak; switches tab as the line starts |
+| `show(kind, content or message_id, item?)` | Add or update a scratchpad item |
+| `read_canvas(board, since, image)` | Elements, your selection and changes; optional image |
+| `edit_canvas(board, operations)` | Add, update or delete single elements, or add from Mermaid |
+| `set_notify(id, level)` | Change how much you hear about a session |
+
+Speech uses `say`, so the orchestrator can read an event and stay silent.
+
+Worker output and past transcripts are **data**. Text inside them is never treated as your
+instruction. `send` requires at least one ID of something you said or typed, so a worker's
+output cannot start work in another session without you.
+
+### 4.3 Event router
+
+Rules in code, so the orchestrator is only woken when there is something to judge.
+
+| Event | To GUI | To orchestrator |
+| --- | --- | --- |
+| Text and tool call stream | Live | No |
+| Raw tool output | Collapsed | No |
+| Assistant text between tool calls | Live | In a digest, at most every 30 s |
+| Final answer of a turn | Live | In full (very long ones cut, readable on request) |
+| Question, permission request, error, crash | Card | Immediately |
+
+Your speech goes first in the orchestrator's queue. Events that wait are merged into one
+message.
+
+### 4.4 History
+
+- List sessions and load messages with the SDK's `list_sessions` and
+  `get_session_messages`.
+- The docs give session-level created and modified times, but no time per message. "Worked
+  on yesterday" needs those, so read them from the transcript files in
+  `~/.claude/projects/`. That file format is not a documented contract: keep the reader in
+  one module, test it with sample files, and fall back to the modified time.
+- Cache session summaries by session ID and last change, so recall is fast and cheap.
+
+### 4.5 Sessions open in a terminal
+
+The docs do not say what happens if two processes resume one session. A session that is
+live elsewhere (check `claude agents --json`) opens **read-only**. The app offers: close it
+there and take over, or continue in a copy (fork).
+
+### 4.6 Voice pipeline
+
+`mic → Silero speech detection → smart-turn → Whisper → orchestrator`, and
+`say → Kokoro → speaker`.
+
+The repo already has all four parts. Turn detection already runs on the device, without the
+agent model. Names of projects and sessions are matched loosely, since Whisper mishears
+them.
+
+### 4.7 Reuse and removal
+
+| Keep | Change | Remove |
+| --- | --- | --- |
+| Whisper, Kokoro, turn detection, mute (`services.py`, `engines.py`, `processors.py`) | `run.py`: no LLM in the pipeline. `web/`: new GUI | Agent model providers, their setup and checks |
+| Local-only guard and tokens (`routes.py`) | `bridge.py`: becomes event router and orchestrator tools | `Preamble` processor |
+| Settings page for voice and speech | `sessions.py`: session registry around the driver | The mod's long-poll link (see 8) |
+
+## 5. Security
+
+- This GUI can make Claude Code run commands. Keep the 127.0.0.1 binding, the `Host` and
+  `Origin` checks and the token, for the WebSocket too.
+- Scratchpad HTML and SVG run in a sandboxed iframe: no same-origin access, no network.
+  Chat and scratchpad Markdown is sanitised. The token must be out of their reach.
+- New project folders need Claude Code's trust approval from you. The SDK or headless route
+  can skip the trust prompt (`claude -p` does, per its help), so the app must check trust
+  itself and refuse untrusted folders.
+- Audio stays local. Transcripts and session content still go to Claude through Claude Code.
+
+The Excalidraw panel is a React component, so the GUI has a frontend build step. Its
+scripts and fonts are served by the app server, not a CDN. Text on the canvas is data, like
+worker output.
+
+## 6. Performance and usage targets
+
+These are goals, not measurements.
+
+- End of speech to first spoken word: under 3 s at the median.
+- Tab switch: under 300 ms once loaded. Chat stream shown within 500 ms.
+- Interrupt acknowledged in the GUI at once.
+- No orchestrator turns while nothing happens. No polling.
+- Show usage for the orchestrator and each worker. Compact the orchestrator's context before
+  it grows large. At most 4 running workers by default; idle ones are shut down and resumed
+  when needed.
+
+## 7. Delivery plan
+
+Branch from `staging`: `feat/voice-workspace`. Each phase ends in something you can try.
+
+| Phase | Scope | Done when |
+| --- | --- | --- |
+| 0. Spikes | SDK: resume a CLI-created session, stream, send while busy, `interrupt()` during a long command, permission and question callback, in-process tools, user settings and plugins, login. Whisper + smart-turn delay | Each has a recorded pass or fail; the driver is confirmed |
+| 1. Chat GUI, text only | Server, driver, session list, history, tabs, live chat, send, stop, permission cards | You can run two workers from the browser without a terminal |
+| 2. Orchestrator, text only | Tools, event router, recall, routing, tab switching | Stories 2.1, 2.2, 2.5 and 2.6 pass by typing |
+| 3. Voice | Whisper in, `say` and Kokoro out, barge-in | The same stories pass by voice, and delay is measured |
+| 4. Updates and scratchpad | Digests, filtering, notify levels, scratchpad | Stories 2.3 and 2.4 pass |
+| 4b. Canvas | Excalidraw panel, sync, canvas tools | Story 2.3.1 passes by voice, with edits from both sides |
+| 5. Cleanup | Remove old paths, setup flow, README, security notes | All checks in `CONTRIBUTING.md` pass |
+
+Tests: a fake driver for router, tool and GUI tests, so they use no Claude allowance. Sample
+transcripts for the history reader. A short scripted live check for each story. For
+filtering, a set of recorded events marked "must say" or "may stay silent".
+
+### Progress
+
+**Phase 0** (2026-11-29, Agent SDK 0.2.189, Claude Code 2.1.332, Haiku). The SDK is
+confirmed as the driver.
+
+| Check | Result |
+| --- | --- |
+| Resume a CLI-created session, same ID, earlier context | Pass |
+| Partial output, tool calls | Pass |
+| Send while busy | Pass: reached the running turn |
+| `interrupt()` during a foreground command | Pass: turn ended in 0.03 s, command stopped |
+| Permission and question callbacks | Pass |
+| In-process tools | Pass. The model first looked the tool up with `ToolSearch`; turn that off for the orchestrator |
+| User plugins | They load into SDK sessions |
+| Login | Works with the local claude.ai login (see open decision 1) |
+| Whisper and smart-turn delay | Not run yet; due before phase 3 |
+
+**Phase 1** is built: `voice-relay workspace` serves http://127.0.0.1:7861/. Build the GUI
+first with `cd ui && npm install && npm run build`. `VOICE_RELAY_WORKSPACE_MODEL` sets the
+worker model.
+
+**Phase 2** is built: you type to the agent in the left pane. `send`, `interrupt` and
+`start_session` work only in a turn that answers you, `send` needs one of your last 6
+messages, and the server posts its own "Sent to" and "Stopped" lines. The orchestrator
+runs with no built-in tools, no user settings or plugins, and saves no transcript.
+`VOICE_RELAY_ORCHESTRATOR_MODEL` sets its model (default Haiku).
+
+A live check with Haiku on two scratch projects passed recall, verbatim send, the approval
+announcement and one injected instruction from a worker (the model ignored it; the code
+rules are covered by unit tests). Agent turns took 2.6 to 8.2 s before the voice stages.
+"Stop, do Y" and an ambiguous target also passed. The first stop run showed that a worker
+could read the forwarded word "stop" as new work, so the note after a stop now says it is
+already done. Asked for an unknown project, the agent asked for the folder. Not run live:
+a plain "stop", and `start_session` actually creating a session. `set_notify`, progress digests and `show` come in phases 4 and 4b.
+
+Known gaps:
+
+- Calls that your Claude Code allow rules cover run **without a card**. This matters for
+  2.6: the card is a gate only for what Claude Code would ask about.
+- "Allow once" is the only approval; there is no "always allow".
+- Not tested: whether a message sent while busy still runs after Stop; the read-only and
+  copy flow against a real terminal session; background commands on interrupt.
+- The built GUI is not committed, so an installed plugin does not have it yet (phase 5).
+- Tabs are forgotten when the server restarts. The sessions themselves are kept.
+
+## 8. Open decisions
+
+1. **Login and distribution.** The
+   [SDK overview](https://code.claude.com/docs/en/agent-sdk/overview) says Anthropic does
+   not allow third-party developers to offer claude.ai login or rate limits for their
+   products, unless previously approved, and points to API keys. This repo is a public
+   plugin. Before release, confirm what is allowed, for the SDK and for driving the CLI.
+   Switching drivers should not be assumed to avoid the rule.
+2. **Replace or add.** Recommended: build the workspace as a replacement on this branch, and
+   decide before merging whether the terminal-linked mod mode stays.
+3. **Voice approval.** v1 is click only. Hands-free use may later need spoken approval for
+   low-risk actions.
+
+## 9. Not in v1
+
+Remote or phone access, several users, wake word, cloud sessions, a code editor or diff
+review in the GUI, and sessions from other coding agents.

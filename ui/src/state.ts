@@ -1,0 +1,103 @@
+import type { AgentLine, Message, Row, ServerEvent, Tab } from './types'
+
+export type State = {
+  tabs: Tab[]
+  active: string | null
+  sessions: Row[] | null
+  listKey: string
+  turns: number // finished turns, so the session list knows when to reload
+  errors: string[]
+  agent: { log: AgentLine[]; busy: boolean }
+  focused: number // counts focus requests, so the chat comes forward over the canvas
+}
+
+export const initial: State = { tabs: [], active: null, sessions: null, listKey: '', turns: 0, errors: [], agent: { log: [], busy: false }, focused: 0 }
+
+export type Action =
+  | ServerEvent
+  | { type: 'select'; id: string }
+  | { type: 'listing'; key: string }
+  | { type: 'dismiss'; index: number }
+
+function change(state: State, id: string, edit: (tab: Tab) => Tab): State {
+  return { ...state, tabs: state.tabs.map(tab => (tab.id === id ? edit(tab) : tab)) }
+}
+
+function withResult(messages: Message[], toolId: string, result: string, error: boolean): Message[] {
+  return messages.map(message => ({
+    ...message,
+    blocks: message.blocks.map(block =>
+      block.type === 'tool' && block.id === toolId ? { ...block, result, error } : block,
+    ),
+  }))
+}
+
+export function reduce(state: State, action: Action): State {
+  switch (action.type) {
+    case 'snapshot':
+      return {
+        ...state,
+        tabs: action.tabs,
+        agent: action.agent,
+        active: action.tabs.some(t => t.id === state.active) ? state.active : (action.tabs[0]?.id ?? null),
+      }
+    case 'tab': {
+      const known = state.tabs.some(t => t.id === action.tab.id)
+      return {
+        ...state,
+        tabs: known ? state.tabs.map(t => (t.id === action.tab.id ? action.tab : t)) : [...state.tabs, action.tab],
+      }
+    }
+    case 'state':
+      return change(state, action.tab.id, tab => ({ ...tab, ...action.tab }))
+    case 'closed': {
+      const tabs = state.tabs.filter(t => t.id !== action.id)
+      return { ...state, tabs, active: state.active === action.id ? (tabs.at(-1)?.id ?? null) : state.active }
+    }
+    case 'focus':
+    case 'select':
+      return {
+        ...change(state, action.id, tab => ({ ...tab, unread: false })),
+        active: action.id,
+        focused: state.focused + (action.type === 'focus' ? 1 : 0),
+      }
+    case 'agent_line':
+      return { ...state, agent: { ...state.agent, log: [...state.agent.log, action.line] } }
+    case 'agent_busy':
+      return { ...state, agent: { ...state.agent, busy: action.busy } }
+    case 'listing':
+      // the old rows stay while a refresh loads
+      return { ...state, listKey: action.key }
+    case 'sessions':
+      return action.key === state.listKey ? { ...state, sessions: action.sessions } : state
+    case 'message':
+      return change(state, action.id, tab => ({
+        ...tab,
+        messages: [...tab.messages, action.message],
+        draft: action.message.role === 'assistant' ? '' : tab.draft,
+      }))
+    case 'delta':
+      return change(state, action.id, tab => ({ ...tab, draft: tab.draft + action.text }))
+    case 'tool_result':
+      return change(state, action.id, tab => ({
+        ...tab,
+        messages: withResult(tab.messages, action.tool_id, action.text, action.error),
+      }))
+    case 'turn_end':
+      return {
+        ...change(state, action.id, tab => ({ ...tab, draft: '', unread: state.active !== tab.id })),
+        turns: state.turns + 1,
+      }
+    case 'ask':
+      return change(state, action.id, tab => ({ ...tab, asks: [...tab.asks, action.request] }))
+    case 'answered':
+      return change(state, action.id, tab => ({
+        ...tab,
+        asks: tab.asks.filter(a => a.request_id !== action.request_id),
+      }))
+    case 'error':
+      return { ...state, errors: [...state.errors, action.text] }
+    case 'dismiss':
+      return { ...state, errors: state.errors.filter((_, i) => i !== action.index) }
+  }
+}
