@@ -39,6 +39,77 @@ function below(all: CanvasElement[]) {
   return { x: Math.min(...live.map(b => b.x)), y: Math.max(...live.map(b => b.y + b.height)) + GAP }
 }
 
+type Linked = { id: string }
+type Binding = { elementId: string } | null | undefined
+
+const BINDABLE = ['rectangle', 'ellipse', 'diamond', 'text']
+
+/** The smallest box around the elements. A line's points can go left of or above its x, y. */
+function around(elements: CanvasElement[]): Box {
+  const corners = elements.flatMap(e => {
+    const b = box(e)
+    const points = e.points as [number, number][] | undefined
+    return points
+      ? points.map(([x, y]) => [b.x + x, b.y + y] as const)
+      : [[b.x, b.y] as const, [b.x + b.width, b.y + b.height] as const]
+  })
+  const xs = corners.map(c => c[0])
+  const ys = corners.map(c => c[1])
+  const x = Math.min(...xs)
+  const y = Math.min(...ys)
+  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y }
+}
+
+/** A copy of a drawing with new ids, as one group, scaled and moved to a place. */
+function copied(source: CanvasElement[], place: { x: number; y: number }, scale: number) {
+  const live = source.filter(e => !e.isDeleted)
+  const ids = new Map(live.map(e => [e.id, newId()]))
+  const groups = new Map<string, string>()
+  const group = (old: string) => groups.get(old) ?? groups.set(old, newId()).get(old)!
+  const whole = newId()
+  const from = around(live)
+  const bound = (b: unknown) => {
+    const binding = b as Binding
+    const id = binding && ids.get(binding.elementId)
+    return id ? { ...binding, elementId: id } : null
+  }
+  return live.map(e => {
+    const b = box(e)
+    const groupIds = ((e.groupIds as string[] | undefined) ?? []).map(group)
+    return {
+      ...e,
+      id: ids.get(e.id)!,
+      x: place.x + (b.x - from.x) * scale,
+      y: place.y + (b.y - from.y) * scale,
+      width: b.width * scale,
+      height: b.height * scale,
+      ...(e.points ? { points: (e.points as number[][]).map(([x, y]) => [x! * scale, y! * scale]) } : {}),
+      ...(e.fontSize ? { fontSize: (e.fontSize as number) * scale } : {}),
+      // one outer group, so the operator and the agent move the copy as one
+      groupIds: live.length > 1 ? [...groupIds, whole] : groupIds,
+      containerId: ids.get(e.containerId as string) ?? null,
+      boundElements: ((e.boundElements as Linked[] | null) ?? []).flatMap(l => {
+        const id = ids.get(l.id)
+        return id ? [{ ...l, id }] : []
+      }),
+      ...('startBinding' in e ? { startBinding: bound(e.startBinding), endBinding: bound(e.endBinding) } : {}),
+      frameId: null,
+      index: null, // Excalidraw gives the copy its own place in the order
+      locked: false,
+      version: 1,
+      versionNonce: Math.floor(Math.random() * 2 ** 31),
+      updated: Date.now(),
+    } as unknown as CanvasElement
+  })
+}
+
+/** The element of a drawing that stands for it: the largest, one an arrow can hold if any. */
+function main(elements: CanvasElement[]) {
+  const size = (e: CanvasElement) => box(e).width * box(e).height
+  const holds = elements.filter(e => BINDABLE.includes(e.type as string) && !e.containerId)
+  return [...(holds.length ? holds : elements)].sort((a, b) => size(b) - size(a))[0]!
+}
+
 /** Applies the agent's operations with Excalidraw's own layout. All or nothing: an error
  *  leaves the scene as it was. */
 export async function applyOperations(scene: CanvasElement[], operations: CanvasOperation[]) {
@@ -93,6 +164,95 @@ export async function applyOperations(scene: CanvasElement[], operations: Canvas
     }
   }
 
+  /** Draws an arrow again between two boxes; a free end stays where it is. */
+  const redraw = (tied: CanvasElement, ends: { start?: Box; end?: Box }, bindings: Record<string, unknown> = {}) => {
+    const points = tied.points as [number, number][]
+    const last = points[points.length - 1]!
+    const origin = { x: box(tied).x, y: box(tied).y }
+    const tip = { x: origin.x + last[0], y: origin.y + last[1] }
+    const a = ends.start ? edge(ends.start, ends.end ? centre(ends.end) : tip) : origin
+    const b = ends.end ? edge(ends.end, ends.start ? centre(ends.start) : origin) : tip
+    put(touched(tied, { ...bindings, x: a.x, y: a.y, width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y), points: [[0, 0], [b.x - a.x, b.y - a.y]] }))
+  }
+
+  /** Puts a copy of a drawing in the place of a shape, with its label and arrows. */
+  const replace = (operation: CanvasOperation) => {
+    const old = find(operation.id!)
+    const gone = [...all.values()].filter(e => {
+      const group = (old.groupIds as string[] | undefined)?.at(-1)
+      return !e.isDeleted && (e.id === old.id || (group && (e.groupIds as string[]).includes(group)))
+    })
+    const goneIds = new Set(gone.map(e => e.id))
+    const labels = [...all.values()].filter(e => !e.isDeleted && goneIds.has(e.containerId as string))
+    const spot = around(gone)
+    const source = operation.elements!
+    const size = around(source)
+    const scale = Math.min((operation.width ?? spot.width) / size.width, (operation.height ?? spot.height) / size.height)
+    // centred where the old shape was
+    const made = copied(
+      source,
+      { x: spot.x + (spot.width - size.width * scale) / 2, y: spot.y + (spot.height - size.height * scale) / 2 },
+      scale,
+    )
+    const drawn = around(made)
+    const stand = main(made)
+    const words = operation.text ?? labels.map(l => l.text as string).join(' ')
+    if (words) {
+      const [text] = convert([{ type: 'text', id: newId(), x: 0, y: 0, text: words, fontSize: 16 }])
+      const outer = (stand.groupIds as string[]).at(-1) ?? newId()
+      made.forEach(e => {
+        if (!(e.groupIds as string[]).includes(outer)) e.groupIds = [outer]
+      })
+      made.push({ ...text!, x: drawn.x + (drawn.width - box(text!).width) / 2, y: drawn.y + drawn.height + 8, groupIds: [outer] })
+    }
+    for (const element of [...gone, ...labels]) put(touched(element, { isDeleted: true }))
+    const holds = BINDABLE.includes(stand.type as string)
+    const held: { id: string; type: string }[] = []
+    for (const tied of [...all.values()]) {
+      if (tied.type !== 'arrow' || tied.isDeleted) continue
+      const start = tied.startBinding as Binding
+      const end = tied.endBinding as Binding
+      const atStart = !!start && goneIds.has(start.elementId)
+      const atEnd = !!end && goneIds.has(end.elementId)
+      if (!atStart && !atEnd) continue
+      const other = (binding: Binding) => {
+        const found = binding && all.get(binding.elementId)
+        return found && !found.isDeleted ? box(found) : undefined
+      }
+      redraw(
+        tied,
+        { start: atStart ? drawn : other(start), end: atEnd ? drawn : other(end) },
+        {
+          ...(atStart ? { startBinding: holds ? { ...start, elementId: stand.id } : null } : {}),
+          ...(atEnd ? { endBinding: holds ? { ...end, elementId: stand.id } : null } : {}),
+        },
+      )
+      if (holds) held.push({ id: tied.id, type: 'arrow' })
+    }
+    stand.boundElements = [...((stand.boundElements as Linked[] | null) ?? []), ...held]
+    made.forEach(put)
+    if (operation.ref) refs.set(operation.ref, stand.id)
+    created.push(stand.id)
+  }
+
+  /** Moves a whole group by one distance, with its labels and the arrows tied to it. */
+  const moveGroup = (members: CanvasElement[], dx: number, dy: number) => {
+    const ids = new Set(members.map(e => e.id))
+    const labels = [...all.values()].filter(e => !e.isDeleted && !ids.has(e.id) && ids.has(e.containerId as string))
+    for (const element of [...members, ...labels]) {
+      ids.add(element.id)
+      put(touched(element, { x: box(element).x + dx, y: box(element).y + dy }))
+    }
+    for (const tied of [...all.values()]) {
+      if (tied.type !== 'arrow' || tied.isDeleted || ids.has(tied.id)) continue
+      const start = (tied.startBinding as Binding)?.elementId
+      const end = (tied.endBinding as Binding)?.elementId
+      if (!ids.has(start!) && !ids.has(end!)) continue
+      const at = (id?: string) => (id && all.get(id) && !all.get(id)!.isDeleted ? box(all.get(id)!) : undefined)
+      redraw(tied, { start: at(start), end: at(end) })
+    }
+  }
+
   for (const operation of operations) {
     if (operation.op === 'add') {
       const id = newId()
@@ -115,6 +275,18 @@ export async function applyOperations(scene: CanvasElement[], operations: Canvas
         convert([{ ...shape, ...(operation.color ? { strokeColor: operation.color } : {}) }]).forEach(put)
       }
       created.push(id)
+    } else if (operation.op === 'library') {
+      const source = operation.elements!
+      const size = around(source)
+      const scale = operation.width ? operation.width / size.width : operation.height ? operation.height / size.height : 1
+      const place = operation.x === undefined || operation.y === undefined ? below([...all.values()]) : { x: operation.x, y: operation.y }
+      const made = copied(source, place, scale)
+      made.forEach(put)
+      const stand = main(made).id
+      if (operation.ref) refs.set(operation.ref, stand)
+      created.push(stand, ...made.filter(e => e.id !== stand && !e.containerId).map(e => e.id))
+    } else if (operation.op === 'replace') {
+      replace(operation)
     } else if (operation.op === 'delete') {
       const element = find(operation.id!)
       put(touched(element, { isDeleted: true }))
@@ -123,6 +295,13 @@ export async function applyOperations(scene: CanvasElement[], operations: Canvas
     } else if (operation.op === 'update') {
       const element = find(operation.id!)
       const now = box(element)
+      const group = (element.groupIds as string[] | undefined)?.at(-1)
+      const onlyMoves = [operation.width, operation.height, operation.color, operation.text].every(v => v === undefined)
+      if (group && onlyMoves) {
+        const members = [...all.values()].filter(e => !e.isDeleted && (e.groupIds as string[] | undefined)?.includes(group))
+        moveGroup(members, (operation.x ?? now.x) - now.x, (operation.y ?? now.y) - now.y)
+        continue
+      }
       const next = {
         x: operation.x ?? now.x,
         y: operation.y ?? now.y,

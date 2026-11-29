@@ -112,6 +112,11 @@ what waits on you are never dropped to save words. It says more only when you as
 - By voice, a silence under 0.8 s never ends your turn. After that, the on-device turn
   model decides; when it thinks you are not done, it waits up to about 3 s.
 
+- Your Excalidraw library is saved beside the boards as `library.excalidrawlib`. The agent
+  can list and see its icons, place copies, replace a shape with one, and move a group as
+  one. It cannot read the library of excalidraw.com: import an exported file on the canvas.
+  Icons that hold pictures are not supported.
+
 ### 2.6 Permissions and questions
 
 - Workers start in Claude Code's auto mode, whether new, resumed or forked. Auto mode

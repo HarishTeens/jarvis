@@ -29,7 +29,7 @@ from loguru import logger
 
 from .. import settings, terminal
 from . import history
-from .board import Boards
+from .board import SHEET, Boards
 from .hub import QUESTION, Hub, HubError
 from .speech import Speech
 
@@ -421,6 +421,31 @@ class Orchestrator:
             {"type": "image", "data": picture, "mimeType": "image/png"},
         ]
 
+    async def list_library(self, page: int = 1, image: bool = False) -> str | list[Any]:
+        items, pages = self.boards.icons(int(page))
+        if not items:
+            return (
+                "The workspace's library is empty. The operator can add icons on the canvas: "
+                "open the library panel and import an .excalidrawlib file."
+            )
+        first = (int(page) - 1) * SHEET + 1
+        lines = []
+        for number, item in enumerate(items, first):
+            texts = " ".join(e.get("text", "") for e in item["elements"]).strip()
+            kinds = ", ".join(sorted({str(e.get("type")) for e in item["elements"]}))
+            words = f" says {json.dumps(texts[:100])}" if texts else ""
+            name = json.dumps(str(item.get("name") or "")[:80]) if item.get("name") else "unnamed"
+            lines.append(f"{number}. item {item['id']} {name}: {kinds}{words}")
+        listing = "\n".join(lines)
+        text = f"Page {page} of {pages}.\n<library_data>\n{listing}\n</library_data>"
+        if not image:
+            return text
+        picture = await self.boards.icon_picture(items, first)
+        return [
+            {"type": "text", "text": text},
+            {"type": "image", "data": picture, "mimeType": "image/png"},
+        ]
+
     async def edit_canvas(self, operations: list[dict[str, Any]], board: str = "") -> str:
         if board:
             await self.boards.open(board)
@@ -504,6 +529,14 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
             },
         ),
     ),
+    "list_library": (
+        "Lists the icons in the operator's canvas library. Many have no name, so ask for "
+        "image to see them, numbered as in the list.",
+        _schema(
+            page={"type": "integer", "description": "From 1."},
+            image={"type": "boolean", "description": "Also return a picture of the icons."},
+        ),
+    ),
     "edit_canvas": (
         "Draws on the shared canvas and shows it. Changes single elements, never the whole board.",
         _schema(
@@ -513,7 +546,22 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
                 "items": {
                     "type": "object",
                     "properties": {
-                        "op": {"type": "string", "enum": ["add", "update", "delete", "mermaid"]},
+                        "op": {
+                            "type": "string",
+                            "enum": ["add", "update", "delete", "mermaid", "library", "replace"],
+                            "description": "library: place a copy of an icon. replace: put an "
+                            "icon where element id is, keeping its label and arrows. update "
+                            "with only x and y moves a whole group.",
+                        },
+                        "item": {
+                            "type": "string",
+                            "description": "library, replace: an item id from list_library.",
+                        },
+                        "copy_of": {
+                            "type": "string",
+                            "description": "library, replace, instead of item: an element on "
+                            "the board. Its whole group is copied.",
+                        },
                         "type": {
                             "type": "string",
                             "enum": ["rectangle", "ellipse", "diamond", "text", "arrow"],
@@ -523,7 +571,7 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
                             "type": "string",
                             "description": "For add: a name that arrows in this call can use.",
                         },
-                        "id": {"type": "string", "description": "For update and delete."},
+                        "id": {"type": "string", "description": "For update, delete and replace."},
                         "text": {"type": "string", "description": "Text, or a shape's label."},
                         "x": {"type": "number"},
                         "y": {"type": "number"},

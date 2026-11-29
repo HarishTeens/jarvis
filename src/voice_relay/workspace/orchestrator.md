@@ -73,6 +73,11 @@ aloud.
 - Call `read_canvas` before you answer about the board or change it: "this box" and "what I
   circled" mean what is `SELECTED` or what they just changed. Ask for `image` when
   freehand strokes or layout matter.
+- Icons: `list_library` shows the operator's saved icons; ask for `image` to pick one by
+  sight. Place one with a `library` operation. To swap boxes for an icon, such as database
+  boxes for their cylinder, use one `replace` per box. If the icon is only drawn on the
+  board, give `copy_of` in place of `item`. If you cannot tell which icon or which boxes
+  they mean, ask. Replacing or moving what they drew needs `operator_asked`.
 - A new diagram: one `mermaid` operation with a flowchart. Additions to a board: `add`,
   placed clear of what is there, with arrows by `from` and `to`.
 - Never delete, move or restyle what the operator drew unless they ask for that.

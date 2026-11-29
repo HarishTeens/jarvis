@@ -2,6 +2,7 @@ import {
   CaptureUpdateAction,
   Excalidraw,
   exportToBlob,
+  restoreElements,
 } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
@@ -14,6 +15,46 @@ const SEND_MS = 300
 
 type Props = { events: MutableRefObject<((event: CanvasEvent) => void) | null>; send: Send; online: boolean }
 
+const CELL = 180
+const COLUMNS = 6
+
+const base64 = (blob: Blob) =>
+  new Promise<string>(resolve => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result).split(',')[1]!)
+    reader.readAsDataURL(blob)
+  })
+
+/** The icons in a numbered grid, so the agent can tell unnamed ones apart. */
+async function sheet(icons: { number: number; elements: CanvasElement[] }[]) {
+  const grid = document.createElement('canvas')
+  grid.width = COLUMNS * CELL
+  grid.height = Math.ceil(icons.length / COLUMNS) * CELL
+  const pen = grid.getContext('2d')!
+  pen.fillStyle = '#fff'
+  pen.fillRect(0, 0, grid.width, grid.height)
+  for (const [i, icon] of icons.entries()) {
+    const picture = await createImageBitmap(
+      await exportToBlob({
+        elements: restoreElements(icon.elements as never, null).filter(e => !e.isDeleted) as never,
+        appState: { exportBackground: true, viewBackgroundColor: '#ffffff' },
+        files: null,
+        maxWidthOrHeight: CELL - 40,
+        mimeType: 'image/png',
+      }),
+    )
+    const x = (i % COLUMNS) * CELL
+    const y = Math.floor(i / COLUMNS) * CELL
+    pen.drawImage(picture, x + (CELL - picture.width) / 2, y + 30 + (CELL - 40 - picture.height) / 2)
+    pen.strokeStyle = '#ccc'
+    pen.strokeRect(x, y, CELL, CELL)
+    pen.fillStyle = '#000'
+    pen.font = 'bold 18px sans-serif'
+    pen.fillText(String(icon.number), x + 8, y + 22)
+  }
+  return new Promise<Blob>(resolve => grid.toBlob(blob => resolve(blob!), 'image/png'))
+}
+
 const stamp = (element: CanvasElement) => `${element.version}:${element.versionNonce}`
 
 export default function Canvas({ events, send, online }: Props) {
@@ -22,6 +63,8 @@ export default function Canvas({ events, send, online }: Props) {
   const board = useRef('')
   const known = useRef(new Map<string, string>()) // id: the version the server has
   const selected = useRef('')
+  // until the saved library arrived, this page's library must not overwrite it
+  const libraryLoaded = useRef(false)
   const timer = useRef<number | undefined>(undefined)
   const queue = useRef(Promise.resolve())
 
@@ -60,7 +103,12 @@ export default function Canvas({ events, send, online }: Props) {
   const handle = useCallback(
     async (event: CanvasEvent) => {
       if (!api) return
-      if (event.type === 'canvas_scene') {
+      if (event.type === 'canvas_library') {
+        // merged, so that icons this page already holds are saved too
+        const items = await api.updateLibrary({ libraryItems: event.items as never, merge: true })
+        libraryLoaded.current = true
+        send({ type: 'canvas_library', items })
+      } else if (event.type === 'canvas_scene') {
         board.current = event.board
         known.current = new Map(event.elements.map(e => [e.id, stamp(e)]))
         selected.current = ''
@@ -82,6 +130,12 @@ export default function Canvas({ events, send, online }: Props) {
           api.updateScene({ elements: elements as never, captureUpdate: CaptureUpdateAction.IMMEDIATELY })
           api.scrollToContent(undefined, { fitToContent: true, animate: true })
           send({ type: 'canvas_result', request_id: event.request_id, elements: changed, created })
+        } catch (error) {
+          send({ type: 'canvas_result', request_id: event.request_id, error: String(error).slice(0, 300) })
+        }
+      } else if (event.type === 'canvas_library_picture') {
+        try {
+          send({ type: 'canvas_result', request_id: event.request_id, image: await base64(await sheet(event.icons)) })
         } catch (error) {
           send({ type: 'canvas_result', request_id: event.request_id, error: String(error).slice(0, 300) })
         }
@@ -116,6 +170,7 @@ export default function Canvas({ events, send, online }: Props) {
     send({ type: 'canvas_ready' })
     return () => {
       events.current = null
+      libraryLoaded.current = false
       send({ type: 'canvas_gone' })
     }
   }, [api, online, events, handle, send])
@@ -155,6 +210,9 @@ export default function Canvas({ events, send, online }: Props) {
           theme="dark"
           onChange={() => {
             timer.current ??= window.setTimeout(flush, SEND_MS)
+          }}
+          onLibraryChange={items => {
+            if (libraryLoaded.current) send({ type: 'canvas_library', items })
           }}
           UIOptions={{ tools: { image: false } }}
         />

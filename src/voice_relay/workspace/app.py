@@ -70,6 +70,8 @@ async def command(hub: Hub, agent: Orchestrator, data: dict[str, Any], reply: An
             )
         case "canvas_ready":
             await agent.boards.ready(reply)
+        case "canvas_library":
+            agent.boards.keep_library(list(data["items"]))
         case "canvas_open":
             await agent.boards.open(str(data["board"]))
         case "canvas_change":

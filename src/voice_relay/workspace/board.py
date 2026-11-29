@@ -21,7 +21,8 @@ DEFAULT = "main"
 APPLY_SECONDS = 15.0
 OPEN_SECONDS = 15.0  # for the GUI to load the canvas
 LISTED = 150
-OPERATIONS = ("add", "update", "delete", "mermaid")
+OPERATIONS = ("add", "update", "delete", "mermaid", "library", "replace")
+SHEET = 30  # library icons on one page of the list and in one picture
 
 Element = dict[str, Any]
 Reply = Callable[[dict[str, Any]], Awaitable[None]]
@@ -45,6 +46,21 @@ class Board:
     changed: dict[str, int] = field(default_factory=dict)  # id: seq of the operator's change
     seq: int = 0
     read: int = 0  # the seq at the orchestrator's last look
+
+    def together(self, uid: str) -> list[Element]:
+        """An element with the others of its outermost group, which make one drawing, and
+        the labels inside them."""
+        element = self.elements.get(uid)
+        if element is None or element.get("isDeleted"):
+            return []
+        group = (element.get("groupIds") or [None])[-1]
+        found = [
+            e for e in self.live() if e is element or (group and group in e.get("groupIds", []))
+        ]
+        ids = {e["id"] for e in found}
+        return found + [
+            e for e in self.live() if e.get("containerId") in ids and e["id"] not in ids
+        ]
 
     def merge(self, elements: list[Element], *, by_agent: bool) -> list[Element]:
         accepted = []
@@ -84,6 +100,8 @@ class Board:
             for end, name in (("startBinding", "from"), ("endBinding", "to")):
                 if e.get(end):
                     parts.append(f"{name} {e[end].get('elementId')}")
+            if e.get("groupIds"):
+                parts.append(f"group {e['groupIds'][-1]}")
             parts.append("by agent" if uid in self.agent else "by operator")
             if uid in selected:
                 parts.append("SELECTED")
@@ -149,10 +167,55 @@ class Boards:
             "elements": list(self.board(self.current).elements.values()),
         }
 
+    # the operator's library of icons, kept beside the boards
+
+    def library(self) -> list[dict[str, Any]]:
+        try:
+            saved = json.loads(self._library_file.read_text(encoding="utf-8"))
+            return list(saved["libraryItems"])
+        except FileNotFoundError:
+            return []
+
+    @property
+    def _library_file(self) -> Path:
+        return self._folder / "library.excalidrawlib"  # Excalidraw can open it
+
+    def keep_library(self, items: list[Any]) -> None:
+        """Saves what a browser holds. The version before stays in a .bak file."""
+        items = [
+            i
+            for i in items
+            if isinstance(i, dict) and isinstance(i.get("id"), str) and i.get("elements")
+        ]
+        if items == self.library():
+            return
+        self._folder.mkdir(parents=True, exist_ok=True)
+        partial = self._folder / "library.part"
+        data = {"type": "excalidrawlib", "version": 2, "libraryItems": items}
+        partial.write_text(json.dumps(data), encoding="utf-8")
+        if self._library_file.exists():
+            self._library_file.replace(self._folder / "library.bak")
+        partial.replace(self._library_file)
+
+    def icons(self, page: int) -> tuple[list[dict[str, Any]], int]:
+        """One page of the library, and the number of pages."""
+        items = self.library()
+        pages = max(1, -(-len(items) // SHEET))
+        if not 1 <= page <= pages:
+            raise HubError(f"page: expected 1 to {pages}, got {page}.")
+        return items[(page - 1) * SHEET : page * SHEET], pages
+
+    def _icon(self, uid: str) -> list[Element]:
+        for item in self.library():
+            if item["id"] == uid:
+                return list(item["elements"])
+        raise HubError(f"item: no library icon {uid!r}. Call list_library.")
+
     # browsers
 
     async def ready(self, reply: Reply) -> None:
         await reply(self.scene())
+        await reply({"type": "canvas_library", "items": self.library()})
         self.drop(reply)
         self._browsers.append(reply)
         self._ready.set()
@@ -224,26 +287,53 @@ class Boards:
             kind = operation.get("op") if isinstance(operation, dict) else None
             if kind not in OPERATIONS:
                 raise HubError(f"op: expected one of {', '.join(OPERATIONS)}, got {kind!r}.")
-            if kind not in ("update", "delete"):
+            if kind in ("library", "replace"):
+                self._drawing(operation)
+            if kind not in ("update", "delete", "replace"):
                 continue
             uid = str(operation.get("id", ""))
             element = board.elements.get(uid)
             if element is None or element.get("isDeleted"):
                 raise HubError(f"id: no element {uid!r} on this board. Call read_canvas.")
-            owner = element.get("containerId") or uid
-            if owner not in board.agent and not (
-                by_operator and operation.get("operator_asked") is True
-            ):
-                raise HubError(
-                    f"Refused: the operator drew {uid}. Change or delete it only when they "
-                    "ask, with operator_asked true."
-                )
+            asked = by_operator and operation.get("operator_asked") is True
+            # a move takes the whole group along, so each member counts
+            for part in board.together(uid) if kind != "delete" else [element]:
+                owner = part.get("containerId") or part["id"]
+                if owner not in board.agent and not asked:
+                    raise HubError(
+                        f"Refused: the operator drew {part['id']}. Change or delete it only "
+                        "when they ask, with operator_asked true."
+                    )
+
+    def _drawing(self, operation: dict[str, Any]) -> list[Element]:
+        """The elements to copy: a library icon, or a drawing on the board."""
+        item, copy = operation.get("item"), operation.get("copy_of")
+        if bool(item) == bool(copy):
+            raise HubError("library and replace: expected item or copy_of, one of the two.")
+        if item:
+            found = self._icon(str(item))
+        else:
+            found = self.board(self.current).together(str(copy))
+            if not found:
+                raise HubError(f"copy_of: no element {copy!r} on this board. Call read_canvas.")
+        if any(e.get("type") == "image" for e in found):
+            raise HubError("That drawing holds a picture, which the canvas cannot copy.")
+        return found
+
+    def _filled(self, operation: dict[str, Any]) -> dict[str, Any]:
+        """The operation as the browser gets it. Only the server says which elements are
+        copied."""
+        filled = {k: v for k, v in operation.items() if k != "elements"}
+        if filled["op"] in ("library", "replace"):
+            filled["elements"] = self._drawing(operation)
+        return filled
 
     async def edit(self, operations: list[dict[str, Any]], *, by_operator: bool) -> list[str]:
         async with self._editing:
             self.check(operations, by_operator=by_operator)
             name = self.current
-            data = await self._ask({"type": "canvas_op", "operations": operations})
+            filled = [self._filled(operation) for operation in operations]
+            data = await self._ask({"type": "canvas_op", "operations": filled})
             accepted = self.board(name).merge(data.get("elements", []), by_agent=True)
             if accepted:
                 self._save(name)
@@ -251,6 +341,13 @@ class Boards:
                     name, accepted, skip=self._browsers[-1] if self._browsers else None
                 )
             return [str(uid) for uid in data.get("created", [])]
+
+    async def icon_picture(self, items: list[dict[str, Any]], first: int) -> str:
+        """The icons as a numbered grid, a PNG in base64."""
+        cells = [{"number": n, "elements": item["elements"]} for n, item in enumerate(items, first)]
+        async with self._editing:
+            data = await self._ask({"type": "canvas_library_picture", "icons": cells})
+        return str(data.get("image", ""))
 
     async def picture(self) -> str:
         """The board as a PNG in base64."""

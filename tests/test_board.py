@@ -77,8 +77,9 @@ async def test_an_edit_goes_to_one_browser_and_its_result_to_the_others(tmp_path
     await boards.ready(second)
     second.answer = {"elements": [element("agent-1")]}
     await boards.edit([{"op": "add"}], by_operator=True)
-    assert [e["type"] for e in first.events[1:]] == ["canvas_elements"]
-    assert [e["type"] for e in second.events[1:]] == ["canvas_op"]
+    # both got the scene and the library as they opened
+    assert [e["type"] for e in first.events[2:]] == ["canvas_elements"]
+    assert [e["type"] for e in second.events[2:]] == ["canvas_op"]
 
 
 async def test_a_refusal_of_the_canvas_reaches_the_agent(tmp_path):
@@ -90,3 +91,53 @@ async def test_a_refusal_of_the_canvas_reaches_the_agent(tmp_path):
 
 def test_a_board_name_cannot_leave_the_boards_folder():
     assert slug("../../.ssh/Keys!") == "ssh-keys" and slug("///") == "main"
+
+
+def icon(uid, *types, name=""):
+    elements = [{"id": f"{uid}-{n}", "type": t, "groupIds": ["g"]} for n, t in enumerate(types)]
+    return {"id": uid, "name": name, "status": "unpublished", "elements": elements}
+
+
+def test_the_library_is_kept_and_the_version_before_it(tmp_path):
+    boards = Boards(None, tmp_path)
+    boards.keep_library([icon("a", "ellipse"), {"id": "empty", "elements": []}, "junk"])
+    boards.keep_library([icon("a", "ellipse"), icon("b", "line")])
+    assert [i["id"] for i in Boards(None, tmp_path).library()] == ["a", "b"]
+    assert "library" not in boards.names()  # it is not a board
+    assert '"b"' not in (tmp_path / "library.bak").read_text(encoding="utf-8")
+
+
+def test_only_the_server_says_what_an_icon_is_made_of(tmp_path):
+    boards = Boards(None, tmp_path)
+    boards.keep_library([icon("cylinder", "ellipse", "line"), icon("photo", "image")])
+    asked = {"op": "library", "item": "cylinder", "elements": [{"id": "forged"}]}
+    boards.check([asked], by_operator=False)
+    assert [e["id"] for e in boards._filled(asked)["elements"]] == ["cylinder-0", "cylinder-1"]
+    for wrong in (
+        {"op": "library"},
+        {"op": "library", "item": "none"},
+        {"op": "library", "item": "photo"},
+        {"op": "library", "item": "cylinder", "copy_of": "x"},
+    ):
+        with pytest.raises(HubError):
+            boards.check([wrong], by_operator=True)
+
+
+def test_replacing_or_moving_the_operators_drawing_needs_their_request(tmp_path):
+    boards = Boards(None, tmp_path)
+    boards.keep_library([icon("cylinder", "ellipse")])
+    board = boards.board(boards.current)
+    board.merge([{"id": "mine", "type": "rectangle", "groupIds": ["g1"]}], by_agent=True)
+    board.merge([{"id": "theirs", "type": "line", "groupIds": ["g1"]}], by_agent=False)
+    # a group move would take the operator's part along
+    for change in (
+        {"op": "update", "id": "mine", "x": 1},
+        {"op": "replace", "id": "theirs", "item": "cylinder"},
+    ):
+        with pytest.raises(HubError, match="operator drew"):
+            boards.check([change], by_operator=True)
+        with pytest.raises(HubError, match="operator drew"):
+            boards.check([change | {"operator_asked": True}], by_operator=False)
+        boards.check([change | {"operator_asked": True}], by_operator=True)
+    copy = {"op": "library", "copy_of": "mine"}
+    assert {e["id"] for e in boards._filled(copy)["elements"]} == {"mine", "theirs"}

@@ -35,7 +35,8 @@ export type Activity = 'off' | 'listening' | 'hearing' | 'speaking'
 export type CanvasElement = { id: string; version: number; versionNonce: number; [key: string]: unknown }
 
 export type CanvasOperation = {
-  op: 'add' | 'update' | 'delete' | 'mermaid'
+  op: 'add' | 'update' | 'delete' | 'mermaid' | 'library' | 'replace'
+  elements?: CanvasElement[] // library and replace: the drawing to copy, from the server
   type?: 'rectangle' | 'ellipse' | 'diamond' | 'text' | 'arrow'
   ref?: string
   id?: string
@@ -55,6 +56,8 @@ export type CanvasEvent =
   | { type: 'canvas_elements'; board: string; elements: CanvasElement[] }
   | { type: 'canvas_op'; request_id: string; board: string; operations: CanvasOperation[] }
   | { type: 'canvas_picture'; request_id: string; board: string }
+  | { type: 'canvas_library'; items: unknown[] }
+  | { type: 'canvas_library_picture'; request_id: string; board: string; icons: { number: number; elements: CanvasElement[] }[] }
 
 export type ServerEvent =
   | { type: 'snapshot'; tabs: Tab[]; agent: { log: AgentLine[]; busy: boolean } }
