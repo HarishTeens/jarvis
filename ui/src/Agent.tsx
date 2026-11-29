@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import { AudioPanel } from './AudioPanel'
 import type { State } from './state'
 import type { Activity } from './types'
+import { useAudioSettings } from './useAudioSettings'
 import { useVoice } from './useVoice'
 import type { Send } from './useServer'
 
@@ -18,7 +20,9 @@ export function Agent(props: Props) {
   const [text, setText] = useState('')
   const log = useRef<HTMLDivElement>(null)
   const talked = agent.log.length > 0
-  const voice = useVoice()
+  const audio = useAudioSettings()
+  const voice = useVoice(audio)
+  const [settingAudio, setSettingAudio] = useState(false)
   const on = voice.link !== 'off'
   const ready = voice.link === 'on' && props.activity !== 'off'
   const activity = ready && !voice.muted && props.activity !== 'off' ? props.activity : null
@@ -41,7 +45,7 @@ export function Agent(props: Props) {
   }, [agent])
 
   return (
-    <div className={talked ? 'agent talked' : 'agent'}>
+    <div className={talked || settingAudio ? 'agent talked' : 'agent'}>
       <div className="face">
         <svg viewBox="0 0 100 120" aria-hidden="true" className={activity === 'hearing' ? 'hearing' : activity === 'speaking' || agent.busy ? 'busy' : ''}>
           <circle cx="52" cy="24" r="20" />
@@ -64,12 +68,16 @@ export function Agent(props: Props) {
               {voice.muted ? 'Unmute' : 'Mute'}
             </button>
           )}
+          <button className={settingAudio ? 'on' : ''} aria-expanded={settingAudio} onClick={() => setSettingAudio(!settingAudio)}>
+            Audio
+          </button>
           <button className={canvas ? 'on' : ''} aria-pressed={canvas} onClick={onCanvas}>
             Canvas
           </button>
         </div>
       </div>
-      {talked && (
+      {settingAudio && <AudioPanel audio={audio} live={voice.mic} voiceOn={on} muted={voice.muted} />}
+      {talked && !settingAudio && (
         <div className="said" ref={log} aria-live="polite">
           {agent.log.map(line => (
             <p key={line.id} className={line.who}>{line.text}</p>
