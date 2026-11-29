@@ -32,11 +32,37 @@ export type AgentLine = { id: string; who: 'operator' | 'agent' | 'status' | 'er
 /** 'off' until the server's pipeline is ready to hear. */
 export type Activity = 'off' | 'listening' | 'hearing' | 'speaking'
 
+export type CanvasElement = { id: string; version: number; versionNonce: number; [key: string]: unknown }
+
+export type CanvasOperation = {
+  op: 'add' | 'update' | 'delete' | 'mermaid'
+  type?: 'rectangle' | 'ellipse' | 'diamond' | 'text' | 'arrow'
+  ref?: string
+  id?: string
+  text?: string
+  x?: number
+  y?: number
+  width?: number
+  height?: number
+  from?: string
+  to?: string
+  color?: string
+  source?: string
+}
+
+export type CanvasEvent =
+  | { type: 'canvas_scene'; board: string; boards: string[]; elements: CanvasElement[] }
+  | { type: 'canvas_elements'; board: string; elements: CanvasElement[] }
+  | { type: 'canvas_op'; request_id: string; board: string; operations: CanvasOperation[] }
+  | { type: 'canvas_picture'; request_id: string; board: string }
+
 export type ServerEvent =
   | { type: 'snapshot'; tabs: Tab[]; agent: { log: AgentLine[]; busy: boolean } }
   | { type: 'agent_line'; line: AgentLine }
   | { type: 'agent_busy'; busy: boolean }
   | { type: 'voice'; activity: Activity }
+  | { type: 'show_canvas' }
+  | CanvasEvent
   | { type: 'tab'; tab: Tab }
   | { type: 'state'; tab: Summary }
   | { type: 'closed'; id: string }

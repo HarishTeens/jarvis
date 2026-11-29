@@ -10,6 +10,7 @@ class FakeBrain:
 
     def __init__(self):
         self.messages, self.steps, self.refused = [], [], []
+        self.final = ""
 
     async def turn(self, message):
         self.messages.append(message)
@@ -18,6 +19,7 @@ class FakeBrain:
                 await self.steps.pop(0)()
             except HubError as error:
                 self.refused.append(str(error))
+        return self.final
 
     async def close(self):
         pass
@@ -198,3 +200,16 @@ async def test_lines_of_an_answer_the_operator_talked_over_are_dropped(tmp_path)
     await agent.hear("go")
     await agent.drain()
     assert agent.voice.lines == [] and "talked over" in results[0]
+
+
+async def test_a_plain_text_answer_is_still_heard_but_not_for_events(tmp_path):
+    _hub, driver, agent, brain, tab = await setup(tmp_path)
+    brain.final = "**Six** boxes."
+    await agent.hear("how many boxes?")
+    await agent.drain()
+    assert (agent.log[-1]["who"], agent.log[-1]["text"]) == ("agent", "Six boxes.")
+    await _hub.send(tab.id, "typed")
+    brain.final = "internal note"
+    await finish_with(driver, "done")
+    await agent.drain()
+    assert agent.log[-1]["text"] == "Six boxes."

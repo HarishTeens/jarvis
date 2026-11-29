@@ -1,4 +1,4 @@
-import type { Activity, AgentLine, Message, Row, ServerEvent, Tab } from './types'
+import type { Activity, AgentLine, CanvasEvent, Message, Row, ServerEvent, Tab } from './types'
 
 export type State = {
   tabs: Tab[]
@@ -9,13 +9,14 @@ export type State = {
   errors: string[]
   agent: { log: AgentLine[]; busy: boolean }
   activity: Activity // who talks, while voice is on
+  canvasShown: number // counts the agent's requests to show the canvas
   focused: number // counts focus requests, so the chat comes forward over the canvas
 }
 
-export const initial: State = { tabs: [], active: null, sessions: null, listKey: '', turns: 0, errors: [], agent: { log: [], busy: false }, focused: 0, activity: 'off' }
+export const initial: State = { tabs: [], active: null, sessions: null, listKey: '', turns: 0, errors: [], agent: { log: [], busy: false }, focused: 0, canvasShown: 0, activity: 'off' }
 
 export type Action =
-  | ServerEvent
+  | Exclude<ServerEvent, CanvasEvent>
   | { type: 'select'; id: string }
   | { type: 'listing'; key: string }
   | { type: 'dismiss'; index: number }
@@ -66,6 +67,8 @@ export function reduce(state: State, action: Action): State {
       return { ...state, agent: { ...state.agent, log: [...state.agent.log, action.line] } }
     case 'voice':
       return { ...state, activity: action.activity }
+    case 'show_canvas':
+      return { ...state, canvasShown: state.canvasShown + 1 }
     case 'agent_busy':
       return { ...state, agent: { ...state.agent, busy: action.busy } }
     case 'listing':

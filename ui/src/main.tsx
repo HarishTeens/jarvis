@@ -1,18 +1,37 @@
-import { StrictMode, useEffect, useState } from 'react'
+import { lazy, StrictMode, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Chat } from './Chat'
 import { Sidebar } from './Sidebar'
 import './style.css'
 import { useServer } from './useServer'
 
+declare global {
+  interface Window {
+    EXCALIDRAW_ASSET_PATH?: string
+  }
+}
+// set before Excalidraw loads: its fonts come from this server, not a CDN
+window.EXCALIDRAW_ASSET_PATH = `${location.origin}/assets/`
+
+// Excalidraw is large: it loads when the canvas first opens
+const Canvas = lazy(() => import('./Canvas'))
+
 const BADGE = { idle: '', working: '●', needs_you: '!', failed: '✗' }
 
 function App() {
-  const { state, dispatch, send, online } = useServer()
+  const { state, dispatch, send, online, canvas: canvasEvents } = useServer()
   const active = state.tabs.find(t => t.id === state.active)
   const [canvas, setCanvas] = useState(false)
   const showChat = () => setCanvas(false)
   useEffect(showChat, [state.focused])
+  // once opened the canvas stays mounted, so the agent can draw while a chat shows
+  const [used, setUsed] = useState(false)
+  useEffect(() => {
+    if (state.canvasShown) setCanvas(true)
+  }, [state.canvasShown])
+  useEffect(() => {
+    if (canvas) setUsed(true)
+  }, [canvas])
   return (
     <div className="app">
       <Sidebar
@@ -56,9 +75,14 @@ function App() {
             {error} (click to dismiss)
           </p>
         ))}
-        {canvas ? (
-          <p className="empty">The canvas is not built yet. Select a tab to return to its chat.</p>
-        ) : active ? (
+        {used && (
+          <div className={canvas ? 'canvas' : 'canvas hidden'}>
+            <Suspense fallback={<p className="empty">Loading the canvas…</p>}>
+              <Canvas events={canvasEvents} send={send} online={online} />
+            </Suspense>
+          </div>
+        )}
+        {canvas ? null : active ? (
           <Chat key={active.id} tab={active} send={send} />
         ) : (
           <p className="empty">Open a session from the list, or start one with +.</p>

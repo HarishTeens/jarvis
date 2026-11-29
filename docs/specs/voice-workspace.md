@@ -346,6 +346,19 @@ steps for delay: a smaller or faster speech model, speaking a short acknowledgem
 faster orchestrator turn. Not tested: a real microphone, speakers with echo, and cutting a
 line off while it plays.
 
+**Phase 4b** (the canvas) is built. The browser applies the agent's edits with
+Excalidraw's own layout. Changing or deleting something you drew is refused in code unless
+the turn answers you and the agent marks that you asked; the second half rests on the
+model. Fonts are served by the app: the build removes Excalidraw's CDN fallback. Patched
+versions of several Excalidraw dependencies are pinned in `ui/package.json`.
+
+A live check in headless Chrome passed: a Mermaid flowchart, reading your selection,
+connecting to your box, a PNG for the agent, one undo and redo of an agent edit, and
+reload, with no request outside the app. Not tested: two browsers at once with a real
+user, freehand strokes, moving or deleting elements live, and a second board. Pasted
+images are turned off. The Markdown/HTML scratchpad of 2.3 and the digests and notify
+levels of 2.4 are not built.
+
 Known gaps:
 
 - Calls that your Claude Code allow rules cover run **without a card**. This matters for

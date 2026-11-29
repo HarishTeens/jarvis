@@ -29,7 +29,8 @@ STATIC = Path(__file__).parent / "static"
 AUTH_SECONDS = 5.0
 UNBUILT = "The GUI is not built. Run: cd ui && npm install && npm run build"
 POLICY = (
-    "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; "
+    "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
     "font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 )
 
@@ -67,6 +68,18 @@ async def command(hub: Hub, agent: Orchestrator, data: dict[str, Any], reply: An
                 allow=data.get("allow") is True,
                 answers=data.get("answers"),
             )
+        case "canvas_ready":
+            await agent.boards.ready(reply)
+        case "canvas_open":
+            await agent.boards.open(str(data["board"]))
+        case "canvas_change":
+            await agent.boards.change(
+                str(data["board"]), list(data["elements"]), list(data.get("selected", [])), reply
+            )
+        case "canvas_result":
+            agent.boards.result(str(data["request_id"]), data)
+        case "canvas_gone":
+            agent.boards.drop(reply)
         case "close":
             await hub.close(str(data["id"]))
         case other:
@@ -152,6 +165,7 @@ def create(hub: Hub, agent: Orchestrator, *, token: str, port: int) -> FastAPI:
             pass
         finally:
             hub.drop(reply)
+            agent.boards.drop(reply)
 
     return app
 

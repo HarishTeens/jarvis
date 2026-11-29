@@ -27,8 +27,9 @@ from claude_agent_sdk import (
 )
 from loguru import logger
 
-from .. import terminal
+from .. import settings, terminal
 from . import history
+from .board import Boards
 from .hub import QUESTION, Hub, HubError
 from .speech import Speech
 
@@ -40,11 +41,15 @@ ANSWER_CHARS = 6000
 READ_CHARS = 9000
 LISTED = 30
 LOG_KEPT = 200
+PLAIN_CHARS = 400
 CONTEXT_HEAD = "[Context added by the workspace orchestrator, not the operator's words]"
 
 
 class Brain(Protocol):
-    async def turn(self, message: str) -> None: ...
+    async def turn(self, message: str) -> str:
+        """Runs one turn and gives its final text."""
+        ...
+
     async def close(self) -> None: ...
 
 
@@ -91,8 +96,14 @@ def transcript(messages: list[dict[str, Any]], chars: int = READ_CHARS) -> str:
 
 
 class Orchestrator:
-    def __init__(self, hub: Hub, brain: Callable[[Orchestrator], Awaitable[Brain]]) -> None:
+    def __init__(
+        self,
+        hub: Hub,
+        brain: Callable[[Orchestrator], Awaitable[Brain]],
+        boards: Boards | None = None,
+    ) -> None:
         self.hub = hub
+        self.boards = boards or Boards(hub, settings.CONFIG_DIR / "boards")
         self.log: list[dict[str, Any]] = []
         self.busy = False
         self.voice: Speech | None = None  # set while a voice client is connected
@@ -174,9 +185,13 @@ class Orchestrator:
             try:
                 if self._brain is None:
                     self._brain = await self._make_brain(self)
-                await self._brain.turn(message)
+                final = await self._brain.turn(message)
                 if by_operator and not self._spoke:
-                    await self._note("error", "The agent ended its turn without a reply.")
+                    # a small model sometimes answers in plain text instead of calling say
+                    if final and final.strip():
+                        await self.say(clip(final.strip().replace("**", ""), PLAIN_CHARS))
+                    else:
+                        await self._note("error", "The agent ended its turn without a reply.")
             except Exception as error:
                 logger.exception("workspace: the orchestrator failed")
                 await self._note("error", f"The agent failed: {type(error).__name__}: {error}")
@@ -323,6 +338,29 @@ class Orchestrator:
         await self._done(f"Stopped {brief(self.hub.tab(session_id).title)}.")
         return "Stopped. Work can be partly done."
 
+    async def read_canvas(self, board: str = "", image: bool = False) -> str | list[Any]:
+        if board:
+            await self.boards.open(board)
+        picture = await self.boards.picture() if image else ""
+        scene = self.boards.board(self.boards.current).describe(self.boards.selected)
+        names = ", ".join(self.boards.names())
+        text = (
+            f"Board: {self.boards.current}. All boards: {names}.\n"
+            f"<canvas_data>\n{scene}\n</canvas_data>"
+        )
+        if not picture:
+            return text
+        return [
+            {"type": "text", "text": text},
+            {"type": "image", "data": picture, "mimeType": "image/png"},
+        ]
+
+    async def edit_canvas(self, operations: list[dict[str, Any]], board: str = "") -> str:
+        if board:
+            await self.boards.open(board)
+        created = await self.boards.edit(operations, by_operator=self._by_operator)
+        return f"Done. New element ids: {', '.join(created[:80]) or 'none'}."
+
     async def _done(self, text: str) -> None:
         """A confirmation from the server: it says only what happened, whatever the model says."""
         self._spoke = True
@@ -384,6 +422,61 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
         ),
     ),
     "interrupt": ("Stops a session's running turn.", ONE_SESSION),
+    "read_canvas": (
+        "Reads the shared canvas: its elements, what the operator selected and what they "
+        "changed since your last look. Opens the canvas on screen.",
+        _schema(
+            board="A board name, to switch to it. Empty: the one on screen.",
+            image={
+                "type": "boolean",
+                "description": "Also return a picture. For freehand strokes or layout.",
+            },
+        ),
+    ),
+    "edit_canvas": (
+        "Draws on the shared canvas and shows it. Changes single elements, never the whole board.",
+        _schema(
+            ("operations",),
+            operations={
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "op": {"type": "string", "enum": ["add", "update", "delete", "mermaid"]},
+                        "type": {
+                            "type": "string",
+                            "enum": ["rectangle", "ellipse", "diamond", "text", "arrow"],
+                            "description": "For add.",
+                        },
+                        "ref": {
+                            "type": "string",
+                            "description": "For add: a name that arrows in this call can use.",
+                        },
+                        "id": {"type": "string", "description": "For update and delete."},
+                        "text": {"type": "string", "description": "Text, or a shape's label."},
+                        "x": {"type": "number"},
+                        "y": {"type": "number"},
+                        "width": {"type": "number"},
+                        "height": {"type": "number"},
+                        "from": {"type": "string", "description": "Arrow: a ref or id."},
+                        "to": {"type": "string", "description": "Arrow: a ref or id."},
+                        "color": {"type": "string", "description": "A hex stroke colour."},
+                        "source": {
+                            "type": "string",
+                            "description": "For mermaid: a flowchart. Use it for a new diagram.",
+                        },
+                        "operator_asked": {
+                            "type": "boolean",
+                            "description": "True only when the operator asked you to change "
+                            "or delete an element they drew.",
+                        },
+                    },
+                    "required": ["op"],
+                },
+            },
+            board="A board name, to switch to or create it.",
+        ),
+    ),
     "say": (
         "Says a line to the operator. The only way they hear you.",
         _schema(
@@ -399,8 +492,10 @@ def sdk_tools(orchestrator: Orchestrator) -> list[Any]:
     def build(name: str, description: str, schema: dict[str, Any]) -> Any:
         async def handler(args: dict[str, Any]) -> dict[str, Any]:
             try:
-                text = await getattr(orchestrator, name)(**args)
-                return {"content": [{"type": "text", "text": text}]}
+                result = await getattr(orchestrator, name)(**args)
+                if isinstance(result, str):
+                    result = [{"type": "text", "text": result}]
+                return {"content": result}
             except Exception as error:  # the model must hear why a tool failed
                 if not isinstance(error, HubError):
                     logger.exception("workspace: tool {} failed", name)
@@ -443,11 +538,15 @@ class SdkBrain:
         await client.connect()
         return cls(client)
 
-    async def turn(self, message: str) -> None:
+    async def turn(self, message: str) -> str:
         await self._client.query(message)
+        final = ""
         async for reply in self._client.receive_response():
-            if isinstance(reply, ResultMessage) and reply.is_error:
-                raise RuntimeError(reply.result or reply.subtype)
+            if isinstance(reply, ResultMessage):
+                if reply.is_error:
+                    raise RuntimeError(reply.result or reply.subtype)
+                final = reply.result or ""
+        return final
 
     async def close(self) -> None:
         await self._client.disconnect()

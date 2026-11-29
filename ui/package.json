@@ -3,9 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && vite build"
+    "build": "tsc --noEmit && vite build && cp -R node_modules/@excalidraw/excalidraw/dist/prod/fonts ../src/voice_relay/workspace/static/assets/fonts"
   },
   "dependencies": {
+    "@excalidraw/excalidraw": "^0.18.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
@@ -17,5 +18,17 @@
     "@vitejs/plugin-react": "^4.7.0",
     "typescript": "^5.9.3",
     "vite": "^6.4.6"
+  },
+  "overrides": {
+    "lodash-es": "^4.18.1",
+    "katex": "^0.18.2",
+    "@mermaid-js/parser": "^1.2.1",
+    "@excalidraw/excalidraw": {
+      "nanoid": "^3.3.18"
+    },
+    "@excalidraw/mermaid-to-excalidraw": {
+      "nanoid": "^5.1.16",
+      "mermaid": "^11.17.2"
+    }
   }
 }
