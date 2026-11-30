@@ -52,6 +52,7 @@ On Apple silicon, the GPU speech model is used once it is on disk; `uv run scrip
 | Keep to-dos with reminders | Beside a chat, **‹ To-dos** opens that session's list. Tick items off and give any of them a reminder time. A reminder shows on the page, and as a system notification if you allow it. **Reminders ring only while the Jarvis page is open**; one that fell due meanwhile shows when you open it. Notes and to-dos are saved in your browser's local storage, only in that browser. |
 | Come back to your tabs | The tabs that are open come back when the app starts again, with the one that was in front. No worker starts until you send something. |
 | Size the panes | Drag the line beside the left pane or the to-do panel, or focus it and use the arrow keys. A double click resets it. Your browser keeps the widths. |
+| See a CSV file | "Show me the sales CSV." Jarvis finds it in Downloads, Desktop, Documents or an open session's folder and puts it on the scratchpad as a table. The app reads the file; Jarvis gets its name and size, not what is in it. |
 | Arrange the tabs | Drag a tab, or focus it and press Alt+Shift+Left or Right. Your browser keeps the order. |
 | Change a session's model | "Switch the scraper to Sonnet." The choice is kept for that session; "back to the default" ends it. |
 | Rename a session tab | "Rename the scraper tab to price crawler." The name is saved with the session. |

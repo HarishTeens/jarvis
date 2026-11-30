@@ -30,7 +30,7 @@ from claude_agent_sdk.types import StreamEvent
 from loguru import logger
 
 from .. import settings, terminal
-from . import history
+from . import files, history
 from .board import SHEET, Boards
 from .hub import QUESTION, Hub, HubError
 from .notify import EVERY, LEVELS, Notify
@@ -554,6 +554,39 @@ class Orchestrator:
         )
         return f"On the scratchpad as item {uid}."
 
+    def _file_roots(self) -> list[Path]:
+        return files.roots(tab.cwd for tab in self.hub.tabs.values())
+
+    async def find_files(self, query: str = "") -> str:
+        self._operator_only()  # a worker's output must not be able to look for files
+        within = await asyncio.to_thread(self._file_roots)
+        found = await asyncio.to_thread(files.find, query, within)
+        return json.dumps(
+            {
+                "searched": [files.short(root) for root in within],
+                "files": [
+                    {
+                        "path": files.short(path),
+                        "changed": f"{datetime.fromtimestamp(changed):%a %Y-%m-%d %H:%M}",
+                        "kilobytes": max(1, round(size / 1000)),
+                    }
+                    for path, changed, size in found
+                ],
+            }
+        )
+
+    async def show_file(self, path: str) -> str:
+        """Draws a CSV file on the scratchpad. Only its size comes back, none of its text."""
+        self._operator_only()
+        within = await asyncio.to_thread(self._file_roots)
+        drawn = await asyncio.to_thread(files.table, path, within)
+        uid = await self.scratch.show("html", drawn.html, title=drawn.name, front=True)
+        part = f", the first {drawn.shown} of them" if drawn.shown < drawn.rows else ""
+        return (
+            f"On the scratchpad as item {uid}: {drawn.rows} rows{part}, {drawn.columns} "
+            "columns. You cannot see what is in it."
+        )
+
     async def _message_text(self, session_id: str, message_id: str) -> str:
         tab = self.hub.tabs.get(session_id)
         messages = tab.messages if tab else await asyncio.to_thread(history.messages, session_id)
@@ -735,6 +768,16 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
             session_id="To show a worker's message.",
             message_id="From read_session.",
         ),
+    ),
+    "find_files": (
+        "Finds CSV and TSV files by name, the latest changed first, in Downloads, Desktop, "
+        "Documents and the folders of open sessions. Only when the operator asks.",
+        _schema(query="Words that must be in the file's path. Empty: the latest files."),
+    ),
+    "show_file": (
+        "Shows a CSV or TSV file as a table on the scratchpad. It gives you the number of "
+        "rows and columns, never the contents. Only when the operator asks.",
+        _schema(("path",), path="A path from find_files."),
     ),
     "read_canvas": (
         "Reads the shared canvas: its elements, what the operator selected and what they "
