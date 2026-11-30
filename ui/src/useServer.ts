@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { initial, reduce } from './state'
 import { edits } from './table/edits'
 import type { CanvasEvent } from './types'
+import * as ownWords from './words/server'
 
 const RETRY_MS = 2000
 const SELECTED = 'jarvis.activeTab' // the tab that was in front, for the next visit
@@ -44,7 +45,8 @@ export function useServer() {
       ws.onmessage = event => {
         setOnline(true)
         const data = JSON.parse(event.data)
-        if (String(data.type).startsWith('table_')) edits.receive(data)
+        if (String(data.type).startsWith('words_')) ownWords.receive(data)
+        else if (String(data.type).startsWith('table_')) edits.receive(data)
         else if (String(data.type).startsWith('canvas_')) canvas.current?.(data)
         else dispatch(data)
       }
@@ -67,6 +69,7 @@ export function useServer() {
   }, [])
 
   useEffect(() => edits.connect(send), [send])
+  useEffect(() => ownWords.connect(send), [send])
 
   return { state, dispatch, send, online, canvas }
 }

@@ -127,3 +127,14 @@ header { gap: 12px; } header span { min-width: 0; overflow: hidden; white-space:
 .todos .todo-linked { white-space: pre-wrap; cursor: text; outline: none; }
 .todo-linked a, .alert a { color: var(--accent); text-decoration: underline; cursor: pointer; }
 .todo.done .todo-linked a { opacity: 0.7; }
+.words-back { position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / 0.55); display: grid; place-items: center; padding: 16px; }
+.words { width: min(640px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; }
+.words-head { display: flex; align-items: center; justify-content: space-between; } .words h2 { margin: 0; font-size: 18px; } .words h3 { margin: 8px 0; }
+.words form { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } .words form input { flex: 1; min-width: 200px; }
+.word-list, .corrections { list-style: none; padding: 0; margin: 8px 0; }
+.word-list li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); } .word-list li > span { flex: 1; display: flex; flex-wrap: wrap; gap: 4px; }
+.chip { font-size: 12px; border-radius: 12px; padding: 1px 8px; }
+.corrections li { padding: 2px 0; } .corrections label { display: flex; gap: 8px; align-items: center; } .corrections small { display: block; padding-left: 24px; }
+.teach ol small { display: block; } .teach .prompt { font-size: 15px; }
+.teach .record { padding: 8px 22px; font-size: 15px; } .teach .record.on { border-color: var(--bad); color: var(--bad); }
+.words-end { display: flex; gap: 6px; justify-content: flex-end; width: 100%; }

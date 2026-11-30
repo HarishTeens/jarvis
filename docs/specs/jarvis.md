@@ -370,6 +370,13 @@ it once the voice is quiet. The log gives when each dropped speech began, not it
 spoken message that is only "thank you" is dropped too, since Whisper makes it up from a
 cough or noise. With the GPU model, the log gives Whisper's scores for each part, no words.
 
+**The operator's words.** **Words** in the left pane keeps names the work uses, in
+`workspace-vocabulary.json`. Each is added to Whisper's hint. Teaching takes three takes of
+the word, transcribed with and without it in the hint; nothing is trained and no sound is
+kept. A word can have corrections the operator approved, applied to what voice heard before
+the agent gets it. No correction holds a word such as yes, no or not, and no tool of the
+agent changes the list.
+
 **Speaker match test (log only).** `uv run scripts/voice_match.py` makes a voice profile from
 the calibration recordings in `~/.config/jarvis/speaker/`. While it is there, the log gives
 for each transcribed clip how closely the voice matches, and how long the clip is. Nothing is

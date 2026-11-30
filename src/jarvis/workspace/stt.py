@@ -8,8 +8,9 @@ import asyncio
 import importlib.util
 import platform
 import sys
+import threading
 import time
-from collections.abc import AsyncGenerator, Mapping
+from collections.abc import AsyncGenerator, Callable, Mapping
 from typing import Any
 
 import numpy as np
@@ -25,16 +26,18 @@ NO_SPEECH = 0.6  # a part this likely to hold no speech is left out
 ECHO_WORDS = 5  # shorter phrases of the list, such as "pull request, auto mode", can be meant
 ECHO_START = 4
 ECHO_SHARE = 0.9
+_gpu = threading.Lock()  # one transcription at a time on the GPU
+_cpu: dict[str, Any] = {}  # the CPU model, loaded for teaching a word
 
 
-def from_the_list(heard: str) -> bool:
+def from_the_list(heard: str, hint: str = VOCABULARY) -> bool:
     """True when the transcript gives back the word list: it starts as a run of the list does
     and is nearly all its words. Whisper can do that for noise, also with words left out,
     and such words must never count as the operator's."""
     got = words(heard)
     if len(got) < ECHO_WORDS:
         return False
-    listed = words(VOCABULARY)
+    listed = words(hint)
     start = f" {' '.join(got[:ECHO_START])} " in f" {' '.join(listed)} "
     return start and sum(word in listed for word in got) / len(got) >= ECHO_SHARE
 
@@ -62,17 +65,18 @@ def use_mlx(env: Mapping[str, str]) -> bool:
     return True
 
 
-def transcribe(sound: np.ndarray, scores: bool = True) -> str:
+def transcribe(sound: np.ndarray, scores: bool = True, hint: str = VOCABULARY) -> str:
     """Blocks. The sound is mono floats at 16 kHz."""
     import mlx_whisper
 
-    found = mlx_whisper.transcribe(
-        sound,
-        path_or_hf_repo=MLX_TURBO,
-        language="en",
-        initial_prompt=VOCABULARY,
-        temperature=0.0,
-    )
+    with _gpu:
+        found = mlx_whisper.transcribe(
+            sound,
+            path_or_hf_repo=MLX_TURBO,
+            language="en",
+            initial_prompt=hint,
+            temperature=0.0,
+        )
     parts = []
     for segment in found["segments"]:
         kept = segment["no_speech_prob"] < NO_SPEECH
@@ -91,6 +95,22 @@ def transcribe(sound: np.ndarray, scores: bool = True) -> str:
     if scores and not found["segments"]:
         logger.info("voice: Whisper found no part with words, so there are no scores")
     return " ".join(parts).strip()
+
+
+def hear(sound: np.ndarray, service: settings.Service, env: Mapping[str, str], hint: str) -> str:
+    """One clip as the voice would hear it, with a given hint. Blocks. For teaching words."""
+    if service.provider != "whisper":
+        raise ValueError(f"Words are taught with Whisper, and the voice uses {service.provider}.")
+    if use_mlx(env):
+        return transcribe(sound, scores=False, hint=hint)
+    from faster_whisper import WhisperModel
+
+    name = service.model or "small"
+    with _gpu:
+        if name not in _cpu:
+            _cpu[name] = WhisperModel(name, device="cpu", compute_type="int8")
+        parts, _ = _cpu[name].transcribe(sound, language="en", initial_prompt=hint)
+        return " ".join(part.text.strip() for part in parts).strip()
 
 
 def timed(service: STTService) -> STTService:
@@ -112,14 +132,25 @@ def timed(service: STTService) -> STTService:
     return service
 
 
-def create(service: settings.Service, env: Mapping[str, str]) -> STTService:
+def create(
+    service: settings.Service,
+    env: Mapping[str, str],
+    hint: Callable[[], str] = lambda: VOCABULARY,
+) -> STTService:
     """The speech service of a voice session. Blocks while a model loads."""
     if service.provider != "whisper":
         return timed(services.stt(service))
     if not use_mlx(env):
         logger.info("voice: speech recognition is Whisper on the CPU")
         built = services.stt(service)
-        built._settings.initial_prompt = VOCABULARY
+        run = built.run_stt
+
+        async def hinted(audio: bytes) -> AsyncGenerator[Frame | None, None]:
+            built._settings.initial_prompt = hint()  # a word taught now counts at once
+            async for frame in run(audio):
+                yield frame
+
+        built.run_stt = hinted  # type: ignore[method-assign]
         return timed(built)
     from pipecat.services.whisper.stt import WhisperSTTServiceMLX
 
@@ -129,7 +160,7 @@ def create(service: settings.Service, env: Mapping[str, str]) -> STTService:
         async def run_stt(self, audio: bytes) -> AsyncGenerator[Frame, None]:
             sound = np.frombuffer(audio, dtype=np.int16).astype(np.float32) / 32768
             try:
-                text = await asyncio.to_thread(transcribe, sound)
+                text = await asyncio.to_thread(transcribe, sound, True, hint())
             except Exception as error:
                 yield ErrorFrame(error=f"Speech recognition failed: {type(error).__name__}")
                 return

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hmac
 import json
 import os
@@ -10,29 +11,61 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from loguru import logger
 
 from .. import settings, terminal
+from ..calibration import QUIET_PEAK, RATE
 from ..routes import LocalOnly
 from . import history
+from . import stt as recognition
+from . import voice as voices
 from .driver import SdkDriver
 from .hub import Hub, HubError
 from .orchestrator import MODEL, Orchestrator, SdkBrain
+from .vocabulary import Vocabulary
 from .voice import Voice, VoiceError
 
 PORT = 7861
 TOKEN_HEADER = "x-jarvis"
 STATIC = Path(__file__).parent / "static"
 AUTH_SECONDS = 5.0
+TAKE_CHARS = 450_000  # of a take in base64: about 10 s of sound
 UNBUILT = "The GUI is not built. Run: cd ui && npm install && npm run build"
 POLICY = (
     "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; "
     "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
     "font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 )
+
+
+async def teach(vocabulary: Vocabulary, word: str, sound: str) -> dict[str, str]:
+    """One take of a word: what is heard now, and with the word in the hint. The sound is
+    16-bit mono at 16 kHz, in base64. It is kept nowhere."""
+    word = vocabulary.check(word)
+    try:
+        if len(sound) > TAKE_CHARS:
+            raise ValueError("long")
+        clip = np.frombuffer(base64.b64decode(sound, validate=True), dtype=np.int16)
+    except ValueError:
+        raise HubError("The recording was too long or was not understood.") from None
+    # not clip_problem: the browser's noise suppression makes true silence between words
+    if clip.size < RATE // 4 or np.abs(clip.astype(np.int32)).max() < QUIET_PEAK:
+        raise HubError("Nothing was heard. Check the microphone and say it again.")
+    env = settings.environment()
+    engine = voices.service("stt", env)
+    audio = clip.astype(np.float32) / 32768
+    heard = {}
+    try:
+        for name, hint in (("now", vocabulary.hint()), ("with_word", vocabulary.hint(word))):
+            heard[name] = await asyncio.to_thread(recognition.hear, audio, engine, env, hint)
+    except Exception as error:
+        logger.exception("workspace: a take was not transcribed")
+        raise HubError(f"Speech recognition failed: {type(error).__name__}: {error}") from None
+    return heard
 
 
 async def command(hub: Hub, agent: Orchestrator, data: dict[str, Any], reply: Any) -> None:
@@ -82,6 +115,22 @@ async def command(hub: Hub, agent: Orchestrator, data: dict[str, Any], reply: An
             agent.boards.result(str(data["request_id"]), data)
         case "canvas_gone":
             agent.boards.drop(reply)
+        case "words_list" | "words_save" | "words_remove" | "words_take" as kind:
+            request = str(data.get("request") or "")
+            vocabulary = agent.vocabulary
+            try:
+                if kind == "words_take":
+                    heard = await teach(vocabulary, str(data["word"]), str(data["sound"]))
+                    await reply({"type": "words_heard", "request": request} | heard)
+                    return
+                if kind == "words_save":
+                    vocabulary.save(str(data["word"]), [str(h) for h in data["heard"]])
+                elif kind == "words_remove":
+                    vocabulary.remove(str(data["word"]))
+                listed = {"type": "words_listed", "words": vocabulary.entries}
+                await reply(listed | {"request": request})
+            except HubError as error:
+                await reply({"type": "words_error", "request": request, "error": str(error)})
         case "table_save" | "table_cell" as kind:
             asked = {"id": str(data["id"]), "request": str(data["request"])}
             try:
@@ -210,6 +259,7 @@ def serve() -> None:
         chat=settings.CONFIG_DIR / "workspace-chat.json",
         notify=settings.CONFIG_DIR / "workspace-notify.json",
         scratch=settings.CONFIG_DIR / "workspace-scratch.json",
+        vocabulary=settings.CONFIG_DIR / "workspace-vocabulary.json",
     )
     app = create(hub, agent, token=settings.token(), port=port)
     print(f"Jarvis workspace: http://{settings.HOST}:{port}/")

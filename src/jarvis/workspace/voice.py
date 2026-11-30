@@ -205,7 +205,8 @@ class Voice:
                 webrtc_connection=connection,
                 params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
             )
-            stt = await asyncio.to_thread(recognition.create, service("stt", env), env)
+            words = self._agent.vocabulary
+            stt = await asyncio.to_thread(recognition.create, service("stt", env), env, words.hint)
             matcher = await asyncio.to_thread(speaker.load, settings.CONFIG_DIR / "speaker")
             if matcher is not None:  # a test: it logs how well each voice matches
                 stt = speaker.watched(stt, matcher)
@@ -239,7 +240,7 @@ class Voice:
                 if not text:
                     return
                 timing.mark("transcript ready")
-                if recognition.from_the_list(text):
+                if recognition.from_the_list(text, words.hint()):
                     logger.info("voice: dropped a piece of the word list")
                     return
                 if recognition.lone_thanks(text):
@@ -248,6 +249,9 @@ class Voice:
                 if speech is not None and (echo := speech.echo(text, began)):
                     logger.info("voice: dropped an echo of the agent's own voice: {}", echo)
                     return
+                text, corrected = words.correct(text)
+                if corrected:
+                    logger.info("voice: {} of your corrections applied", corrected)
                 await self._agent.hear(text)
 
             @transport.event_handler("on_client_connected")

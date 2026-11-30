@@ -36,6 +36,7 @@ from .hub import QUESTION, Hub, HubError
 from .notify import EVERY, LEVELS, Notify
 from .scratch import KINDS, TABLE, Scratch
 from .speech import Speech
+from .vocabulary import Vocabulary
 
 MODEL = "haiku"
 SERVER = "app"
@@ -150,6 +151,7 @@ class Orchestrator:
         chat: Path | None = None,  # where the chat is kept between runs
         notify: Path | None = None,  # where the notify levels are kept between runs
         scratch: Path | None = None,  # where the scratchpad is kept between runs
+        vocabulary: Path | None = None,  # where the operator's own words are kept
     ) -> None:
         self.hub = hub
         self.boards = boards or Boards(hub, settings.CONFIG_DIR / "boards")
@@ -157,6 +159,7 @@ class Orchestrator:
         self._chat = chat
         self.notify = Notify(self._progress, notify)
         self.scratch = Scratch(hub, scratch)
+        self.vocabulary = Vocabulary(vocabulary)  # only the GUI changes it, never a tool
         self._saving = asyncio.Lock()  # of the files the operator edits
         self._turn = 0  # counts the turns that answer the operator
         self._doomed: tuple[str, int] | None = None  # session to delete, the turn that asked

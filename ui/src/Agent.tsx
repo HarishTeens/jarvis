@@ -4,6 +4,7 @@ import type { State } from './state'
 import type { Activity } from './types'
 import { useAudioSettings } from './useAudioSettings'
 import { useVoice } from './useVoice'
+import { Words } from './words/Words'
 import type { Send } from './useServer'
 
 const VOICE: Record<Exclude<Activity, 'off'>, string> = {
@@ -23,6 +24,19 @@ export function Agent(props: Props) {
   const audio = useAudioSettings()
   const voice = useVoice(audio)
   const [settingAudio, setSettingAudio] = useState(false)
+  const [teaching, setTeaching] = useState(false) // the dialog of the operator's words
+  const unmute = useRef(false) // the voice was muted for it, and gets its sound back
+  const openWords = () => {
+    // what is said to teach a word must not reach Jarvis as a request
+    unmute.current = voice.link !== 'off' && !voice.muted
+    if (unmute.current) voice.toggleMute()
+    setTeaching(true)
+  }
+  const closeWords = () => {
+    setTeaching(false)
+    if (unmute.current && voice.muted) voice.toggleMute()
+    unmute.current = false
+  }
   const on = voice.link !== 'off'
   const ready = voice.link === 'on' && props.activity !== 'off'
   const activity = ready && !voice.muted && props.activity !== 'off' ? props.activity : null
@@ -71,8 +85,12 @@ export function Agent(props: Props) {
           <button className={settingAudio ? 'on' : ''} aria-expanded={settingAudio} onClick={() => setSettingAudio(!settingAudio)}>
             Audio
           </button>
+          <button aria-haspopup="dialog" onClick={openWords}>
+            Words
+          </button>
         </div>
       </div>
+      {teaching && <Words settings={audio.settings} online={online} onClose={closeWords} />}
       {settingAudio && <AudioPanel audio={audio} live={voice.mic} voiceOn={on} muted={voice.muted} />}
       {talked && !settingAudio && (
         <div className="said" ref={log} aria-live="polite">
