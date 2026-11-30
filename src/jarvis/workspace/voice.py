@@ -37,7 +37,7 @@ from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
 from pipecat.workers.runner import WorkerRunner
 
 from .. import engines, services, settings
-from . import speaker
+from . import dictation, speaker
 from . import stt as recognition
 from .hub import Hub
 from .orchestrator import Orchestrator
@@ -252,6 +252,8 @@ class Voice:
                 text, corrected = words.correct(text)
                 if corrected:
                     logger.info("voice: {} of your corrections applied", corrected)
+                # signs for "slash" and "dash", digits for numbers, and the ticket format
+                text = dictation.written(text, [e["word"] for e in words.entries])
                 await self._agent.hear(text)
 
             @transport.event_handler("on_client_connected")

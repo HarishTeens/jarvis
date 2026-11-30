@@ -53,9 +53,11 @@ On Apple silicon, the GPU speech model is used once it is on disk; `uv run scrip
 | Come back to your tabs | The tabs that are open come back when the app starts again, with the one that was in front. No worker starts until you send something. |
 | Size the panes | Drag the line beside the left pane or the to-do panel, or focus it and use the arrow keys. A double click resets it. Your browser keeps the widths. |
 | See a CSV file | "Show me the sales CSV." Jarvis finds it in Downloads, Desktop, Documents or an open session's folder and puts it on the scratchpad as a table. The app reads the file; Jarvis gets its name and size, not what is in it. It looks like a spreadsheet: sort and filter from a column's menu, search, move, hide and size columns, and select cells to copy them or see their sum. You can edit the cells under the header: **Save to file** overwrites the CSV file itself, **with no backup**. Only the edited cells change, and nothing is saved if the file changed since it was shown. |
+| Dictate signs, numbers and tickets | "slash" and "dash" are written `/` and `-`, and numbers as digits: "twenty five twenty" is 2520. "WC dash 2520" is `WC-2520`; add `WC` under **Words** to get it without saying "dash". "the other one" and "slash command" stay words. |
 | Teach it your words | **Words** in the left pane: type a name Jarvis gets wrong and say it three times. The word becomes a hint for speech recognition, and you can approve corrections, such as writing your word when a certain misspelling is heard. Takes are not saved. |
 | Arrange the tabs | Drag a tab, or focus it and press Alt+Shift+Left or Right. Your browser keeps the order. |
 | Change a session's model | "Switch the scraper to Sonnet." The choice is kept for that session; "back to the default" ends it. |
+| Close a tab | "Close the scraper tab", or "close the idle tabs". The session is kept. A tab that is working or waiting for you closes only after you say yes. |
 | Rename a session tab | "Rename the scraper tab to price crawler." The name is saved with the session. |
 | Ask for several things at once | Jarvis splits what you said: its own part, and a part for each session. |
 | Delete a session | Jarvis asks you to confirm. The transcript goes to a trash folder. |

@@ -214,6 +214,7 @@ tool returns at once, and results come back later as events.
 | `start_session(folder, name)` | New worker in a folder |
 | `list_models()`, `set_model(id, model)` | The models Claude Code offers, and the model of one session, kept between runs. Models with no auto mode are refused. Only in a turn that answers you |
 | `find_files(query)`, `show_file(path)` | CSV and TSV files only, under Downloads, Desktop, Documents and open sessions' folders, no hidden ones. The server hands the table to the GUI, which draws each cell as text and sorts, filters, moves and hides columns; no cell reaches the model. The operator can edit cells under the header; a save, which only the GUI can ask for, replaces just those cells' text in the file, in one step and with no backup, and is refused when the file changed since it was read, or is not UTF-8 or UTF-16. Only in a turn that answers you |
+| `close_tab(id)` | Close a tab and keep its session. One that works or waits closes on a second call in the next operator turn. Only in a turn that answers you |
 | `rename_session(id, title)` | Rename a session and its tab, saved as the session's custom title. Only in a turn that answers you |
 | `send(id, utterance_ids, context, parts)` | Send your words, or the parts of them meant for that session, and labelled context |
 | `interrupt(id)` | Stop a turn |
@@ -376,6 +377,11 @@ the word, transcribed with and without it in the hint; nothing is trained and no
 kept. A word can have corrections the operator approved, applied to what voice heard before
 the agent gets it. No correction holds a word such as yes, no or not, and no tool of the
 agent changes the list.
+
+**How speech is written.** Fixed rules, no model, applied to what voice heard before the agent
+gets it: "slash" and "dash" become / and -, number words become digits (numbers said one
+after another make one), and a word of the operator's that is 2 to 6 capitals is a ticket
+prefix. A lone "one", ordinals, "slash command" and a sign word after an article stay.
 
 **Speaker match test (log only).** `uv run scripts/voice_match.py` makes a voice profile from
 the calibration recordings in `~/.config/jarvis/speaker/`. While it is there, the log gives

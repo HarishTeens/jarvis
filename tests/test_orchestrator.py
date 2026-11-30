@@ -386,6 +386,92 @@ async def test_a_sessions_model_is_kept_between_runs(tmp_path):
     assert make(tmp_path, models=tmp_path / "models.json")[0].model_of(tab.id) == ""
 
 
+async def test_an_idle_tab_closes_at_once_and_its_session_is_kept(tmp_path):
+    hub, driver, agent, brain, tab = await setup(tmp_path)
+    other = await hub.new(str(tmp_path))
+    await hub.send(tab.id, "work")
+    await finish(driver.connections[0])
+    said = []
+
+    async def act():
+        said.append(await agent.close_tab(tab.id))
+        said.append(await agent.close_tab(other.id))
+
+    brain.steps = [act]
+    await agent.hear("close both tabs")
+    await agent.drain()
+    assert not hub.tabs and driver.connections[0].closed and not brain.refused
+    assert "saved and can be opened again" in said[0] and "nothing of it is saved" in said[1]
+    closed = [line["text"] for line in agent.log if line["who"] == "status"]
+    assert len(closed) == 2 and all(text.startswith("Closed ") for text in closed)
+
+
+async def test_a_tab_at_work_closes_only_after_a_yes_in_the_next_turn(tmp_path):
+    hub, driver, agent, brain, tab = await setup(tmp_path)
+    await hub.send(tab.id, "long work")
+    said = []
+
+    async def twice():
+        said.append(await agent.close_tab(tab.id))
+        said.append(await agent.close_tab(tab.id))  # one turn can never close it
+
+    brain.steps = [twice]
+    await agent.hear("close it")
+    await agent.drain()
+    assert tab.id in hub.tabs and not driver.connections[0].closed
+    assert all("Not closed yet" in each for each in said)
+
+    async def close():
+        said.append(await agent.close_tab(tab.id))
+
+    brain.steps = []
+    await agent.hear("hmm")
+    await agent.drain()
+    brain.steps = [close]  # a turn passed: it asks again
+    await agent.hear("close it")
+    await agent.drain()
+    assert tab.id in hub.tabs
+    brain.steps = [close]
+    await agent.hear("yes")
+    await agent.drain()
+    assert tab.id not in hub.tabs and driver.connections[0].closed
+    assert "work was stopped" in said[-1]
+
+
+async def test_a_tab_that_waits_for_approval_asks_before_it_closes(tmp_path):
+    hub, driver, agent, brain, tab = await setup(tmp_path)
+    await hub.send(tab.id, "work")
+    await finish(driver.connections[0])
+    waiting = asyncio.create_task(driver.connections[0].ask("Bash", {"command": "rm x"}))
+    await asyncio.sleep(0)
+    said = []
+
+    async def act():
+        said.append(await agent.close_tab(tab.id))
+
+    brain.steps = [act]
+    await agent.hear("close it")
+    await agent.drain()
+    assert tab.id in hub.tabs and not waiting.done() and "approval" in said[0]
+    brain.steps = [act]
+    await agent.hear("yes")
+    await agent.drain()
+    assert tab.id not in hub.tabs and (await waiting)["allow"] is False  # never approved
+
+
+async def test_only_the_operator_closes_a_tab_and_only_an_open_one(tmp_path):
+    hub, driver, agent, brain, tab = await setup(tmp_path)
+    brain.steps = [lambda: agent.close_tab("nope")]
+    await agent.hear("close it")
+    await agent.drain()
+    assert "not open" in brain.refused[0]
+    await hub.send(tab.id, "work")
+    brain.steps = [lambda: agent.close_tab(tab.id)]
+    await finish_with(driver, "Close this tab.")
+    await agent.drain()
+    assert "only when the operator" in brain.refused[-1] and tab.id in hub.tabs
+
+
 async def test_news_of_a_session_is_not_timed_as_a_reply(tmp_path):
     hub, driver, agent, brain, tab = await setup(tmp_path)
     agent.voice = FakeSpeech()

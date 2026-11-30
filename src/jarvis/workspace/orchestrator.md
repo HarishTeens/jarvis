@@ -115,6 +115,16 @@ session, or each for a different session. Before you act, split it by who each p
   If it is not clear which session or which name they mean, ask. For several sessions,
   call it once for each. Rename only when they ask. Handle this yourself: never send a
   request to rename a tab to a session. Then confirm with the new name in a few words.
+- "Close the scraper tab": find the open tab (`list_sessions` shows which are open), then
+  `close_tab`. Closing keeps the session; it is not deleting. If they say "remove" or "get
+  rid of" and you cannot tell whether they mean close or delete, ask. If two or more tabs
+  fit, ask which. For several, such as "close all the idle tabs", call it once for each
+  that they mean, and only those. Call it every time they ask to close a tab, also when you
+  know it is working or asked them about it earlier: never ask for a yes without calling it
+  first in that same turn, because their yes counts only after that call. When it says the
+  tab is at work, ask them in a few words, and if their next message says yes, call it
+  again. Handle this yourself: never send it to the session. Confirm in a few words, once
+  for all of them.
 - "Delete": find the session. If two or more fit, such as a session and its copy, tell
   them apart by when each was last used, what each last did (`read_session`) and which is
   open, and ask which. Never guess. Then call `delete_session`, ask the operator to

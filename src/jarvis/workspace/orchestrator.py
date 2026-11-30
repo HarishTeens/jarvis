@@ -163,6 +163,7 @@ class Orchestrator:
         self._saving = asyncio.Lock()  # of the files the operator edits
         self._turn = 0  # counts the turns that answer the operator
         self._doomed: tuple[str, int] | None = None  # session to delete, the turn that asked
+        self._closing: dict[str, int] = {}  # tab at work to close: the turn that asked
         self.log: list[dict[str, Any]] = saved(chat) if chat else []
         self._unheard: set[str] = set()  # chat lines that no turn has taken yet
         self.busy = False
@@ -522,6 +523,33 @@ class Orchestrator:
             raise HubError(str(error)) from None
         return f"Set to {level}."
 
+    async def close_tab(self, session_id: str) -> str:
+        """Closes a tab and keeps its session. A tab at work takes two operator turns,
+        since closing it stops the work and speech is often misheard."""
+        self._operator_only()
+        tab = self.hub.tabs.get(session_id)
+        if tab is None:
+            raise HubError("That tab is not open.")
+        name = brief(tab.title)
+        asked = self._closing.pop(session_id, None)
+        if (tab.busy or tab.asks) and asked != self._turn - 1:
+            self._closing[session_id] = self._turn
+            state = "waits for their answer or approval" if tab.asks else "is working"
+            return (
+                f'Not closed yet: "{name}" {state}, and closing it stops that. Ask the '
+                "operator to confirm. Call this again only if their next message says yes."
+            )
+        stopped = tab.busy or bool(tab.asks)
+        # nothing was said or run in it, so there is no saved session to open again
+        empty = tab.fresh and not tab.messages
+        await self.hub.close(session_id)
+        # on screen only: the agent says it in its own few words, once for several tabs
+        await self._note("status", f"Closed {name}.")
+        if empty:
+            return "Closed. It was a new tab that never ran, so nothing of it is saved."
+        work = " Its work was stopped and may be partly done." if stopped else ""
+        return f"Closed.{work} The session is saved and can be opened again."
+
     async def delete_session(self, session_id: str) -> str:
         """Takes two operator turns: speech is often misheard, so one never deletes."""
         self._operator_only()
@@ -776,6 +804,13 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
             session_id=SESSION,
             title="The new name: a few words, plain text.",
         ),
+    ),
+    "close_tab": (
+        "Closes a session's tab; the session is kept. Only when the operator asks. Call it "
+        "every time they ask, before you say anything, also if you asked them about this tab "
+        "before. For a tab that works or waits for them, that call closes nothing and only "
+        "records the question: then ask them, and call again in their next turn if they agree.",
+        ONE_SESSION,
     ),
     "delete_session": (
         "Moves a session to the trash. Only when the operator asks. The first call deletes "
