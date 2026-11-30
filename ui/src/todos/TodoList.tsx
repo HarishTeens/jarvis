@@ -1,8 +1,23 @@
-import { useState } from 'react'
+import { type KeyboardEvent, useState } from 'react'
 import type { Session } from '../notes/store'
 import type { Todo } from './store'
 import { field, overdue, quick, when } from './times'
 import { askToNotify, shelf, useNow, useTodos } from './useTodos'
+
+// for browsers that do not size a text field to its content by themselves
+const grow = (field: HTMLTextAreaElement | null) => {
+  if (!field || CSS.supports('field-sizing', 'content')) return
+  field.style.height = 'auto'
+  field.style.height = `${field.scrollHeight}px`
+}
+
+/** Enter alone ends a to-do; with Shift it breaks the line, as a browser does by itself. */
+const ends = (event: KeyboardEvent) => {
+  // an Enter that ends a composed character is part of typing
+  if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return false
+  event.preventDefault()
+  return true
+}
 
 /** The to-dos of one session, as a list of reminders. */
 export function TodoList({ session }: { session: Session }) {
@@ -24,7 +39,9 @@ export function TodoList({ session }: { session: Session }) {
         onChange={event => shelf.update(todo.id, { done: event.target.checked ? Date.now() : undefined })}
       />
       <div className="todo-body">
-        <input
+        <textarea
+          ref={grow}
+          rows={todo.text.split('\n').length}
           className="todo-text"
           aria-label="To-do"
           value={todo.text}
@@ -33,7 +50,7 @@ export function TodoList({ session }: { session: Session }) {
             if (!todo.text.trim()) shelf.remove(todo.id) // an emptied line goes
           }}
           onKeyDown={event => {
-            if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur()
+            if (ends(event)) event.currentTarget.blur()
           }}
         />
         {todo.due !== undefined && (
@@ -72,7 +89,18 @@ export function TodoList({ session }: { session: Session }) {
         }}
       >
         <span aria-hidden="true">+</span>
-        <input aria-label="New to-do" placeholder="New to-do, then Enter" value={text} onChange={e => setText(e.target.value)} />
+        <textarea
+          ref={grow}
+          rows={text.split('\n').length}
+          aria-label="New to-do"
+          placeholder="New to-do, then Enter"
+          title="Enter adds it. Shift+Enter breaks the line."
+          value={text}
+          onChange={e => setText(e.target.value)}
+          onKeyDown={event => {
+            if (ends(event)) event.currentTarget.form?.requestSubmit()
+          }}
+        />
       </form>
       {done.length > 0 && (
         <div className="todo-completed">
