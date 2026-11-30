@@ -8,6 +8,7 @@ import asyncio
 import importlib.util
 import platform
 import sys
+import time
 from collections.abc import AsyncGenerator, Mapping
 from typing import Any
 
@@ -70,15 +71,34 @@ def transcribe(sound: np.ndarray) -> str:
     return " ".join(parts).strip()
 
 
+def timed(service: STTService) -> STTService:
+    """Logs how long each transcription takes."""
+    run = service.run_stt
+
+    async def run_stt(audio: bytes) -> AsyncGenerator[Frame | None, None]:
+        started = time.monotonic()
+        async for frame in run(audio):
+            if isinstance(frame, TranscriptionFrame | ErrorFrame):
+                logger.info(
+                    "voice: transcription took {:.2f}s for {:.1f}s of audio",
+                    time.monotonic() - started,
+                    len(audio) / 2 / service.sample_rate if service.sample_rate else 0,
+                )
+            yield frame
+
+    service.run_stt = run_stt  # type: ignore[method-assign]
+    return service
+
+
 def create(service: settings.Service, env: Mapping[str, str]) -> STTService:
     """The speech service of a voice session. Blocks while a model loads."""
     if service.provider != "whisper":
-        return services.stt(service)
+        return timed(services.stt(service))
     if not use_mlx(env):
         logger.info("voice: speech recognition is Whisper on the CPU")
         built = services.stt(service)
         built._settings.initial_prompt = VOCABULARY
-        return built
+        return timed(built)
     from pipecat.services.whisper.stt import WhisperSTTServiceMLX
 
     class OnGPU(WhisperSTTServiceMLX):
@@ -97,4 +117,4 @@ def create(service: settings.Service, env: Mapping[str, str]) -> STTService:
     logger.info("voice: speech recognition is {} on the GPU", MLX_TURBO)
     transcribe(np.zeros(RATE, np.float32))  # loads the model before the operator speaks
     options: dict[str, Any] = {"model": MLX_TURBO}
-    return OnGPU(settings=OnGPU.Settings(**options))
+    return timed(OnGPU(settings=OnGPU.Settings(**options)))

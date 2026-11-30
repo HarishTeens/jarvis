@@ -155,6 +155,7 @@ class Orchestrator:
         self._typed: list[str] = []
         self._by_operator = False  # the turn that runs now answers the operator
         self._spoke = False
+        self._asked = 0.0  # when the model was last asked
         self._worker: asyncio.Task[None] | None = None
         hub.listen(self.on_hub)
 
@@ -246,7 +247,10 @@ class Orchestrator:
                     self._brain = await self._make_brain(self)
                     if earlier:  # after a restart or a failure
                         message = f"<earlier>\n{recap(earlier)}\n</earlier>\n\n{message}"
+                self._asked = time.monotonic()
                 final = await self._brain.turn(message)
+                took = time.monotonic() - self._asked
+                logger.info("agent: Claude's turn took {:.1f}s", took)
                 if by_operator and not self._spoke:
                     # a small model sometimes answers in plain text instead of calling say
                     if final and final.strip():
@@ -529,6 +533,9 @@ class Orchestrator:
     async def say(self, text: str, tab: str = "") -> str:
         if tab and tab not in self.hub.tabs:
             raise HubError("tab: that session is not open. Call open_tab first.")
+        if not self._spoke and self._asked is not None:
+            took = time.monotonic() - self._asked
+            logger.info("agent: Claude's first line was ready after {:.1f}s", took)
         self._spoke = True
         if tab and self.voice is None:
             await self.hub.focus(tab)

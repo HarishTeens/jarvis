@@ -10,6 +10,9 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from loguru import logger
+from pipecat.audio.turn.base_turn_analyzer import EndOfTurnState
+from pipecat.audio.turn.smart_turn.base_smart_turn import SmartTurnParams
+from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
 from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
@@ -41,6 +44,8 @@ from .speech import Speech
 LOCAL = {"stt": ("whisper", "moonshine"), "tts": ("kokoro", "piper", "pocket")}
 IDLE_SECONDS = 8 * 3600.0
 PAUSE_SECONDS = 0.8  # a shorter silence never ends the operator's turn
+# after that pause, this much more silence ends a turn the model took for unfinished
+FALLBACK_SECONDS = 1.5
 INSTALL = "uv sync --extra whisper --extra kokoro"
 
 
@@ -78,6 +83,29 @@ def check(env: Mapping[str, str]) -> None:
             )
 
 
+class LoggedTurn(LocalSmartTurnAnalyzerV3):
+    """Smart-turn, with each decision on whether the operator is done in the log."""
+
+    def append_audio(self, buffer: bytes, is_speech: bool) -> EndOfTurnState:
+        state = super().append_audio(buffer, is_speech)
+        if state == EndOfTurnState.COMPLETE:
+            logger.info(
+                "voice: end of turn by the fallback, after {}s more silence", self.params.stop_secs
+            )
+        return state
+
+    def _process_speech_segment(self, audio_buffer: Any) -> Any:
+        state, result = super()._process_speech_segment(audio_buffer)
+        if result is not None:
+            logger.info(
+                "voice: end-of-turn model says {} (probability {:.2f}, took {:.2f}s)",
+                "finished" if result.is_complete else "unfinished",
+                result.probability,
+                result.e2e_processing_time_ms / 1000,
+            )
+        return state, result
+
+
 class Watcher(FrameProcessor):
     """Tells the speech queue and the GUI who talks, and logs the delay from the end of the
     operator's speech to the first sound of the reply."""
@@ -99,13 +127,14 @@ class Watcher(FrameProcessor):
                 await self._show("listening")
             elif isinstance(frame, BotStartedSpeakingFrame):
                 speech.voice_started()
+                self._timing.audio_started()
                 self._timing.mark("reply started")
                 await self._show("speaking")
             elif isinstance(frame, BotStoppedSpeakingFrame):
                 speech.voice_stopped()
                 await self._show("listening")
         if isinstance(frame, VADUserStoppedSpeakingFrame):
-            self._timing.speech_ended()
+            self._timing.speech_ended(frame.stop_secs)
         await self.push_frame(frame, direction)
 
 
@@ -113,9 +142,20 @@ class Timing:
     def __init__(self) -> None:
         self._ended: float | None = None
         self._marked: set[str] = set()
+        self._asked: float | None = None
 
-    def speech_ended(self) -> None:
-        self._ended, self._marked = time.monotonic(), set()
+    def speech_ended(self, silence: float) -> None:
+        """Called once `silence` seconds have passed since the operator stopped talking."""
+        self._ended, self._marked = time.monotonic() - silence, set()
+
+    def line_sent(self) -> None:
+        self._asked = time.monotonic()
+
+    def audio_started(self) -> None:
+        asked, self._asked = self._asked, None
+        if asked is not None:
+            took = time.monotonic() - asked
+            logger.info("voice: audio started {:.2f}s after the voice engine got the line", took)
 
     def mark(self, what: str) -> None:
         if self._ended is not None and what not in self._marked:
@@ -158,7 +198,9 @@ class Voice:
             stt = await asyncio.to_thread(recognition.create, service("stt", env), env)
             tts = await asyncio.to_thread(services.tts, service("tts", env), speed=1.0)
             context = LLMContext()
-            user, _ = LLMContextAggregatorPair(context, user_params=services.turn(PAUSE_SECONDS))
+            analyzer = LoggedTurn(params=SmartTurnParams(stop_secs=FALLBACK_SECONDS))
+            turns = services.turn(PAUSE_SECONDS, analyzer)
+            user, _ = LLMContextAggregatorPair(context, user_params=turns)
             timing = Timing()
 
             async def show(activity: str) -> None:
@@ -171,6 +213,7 @@ class Voice:
             )
 
             async def speak(text: str) -> None:
+                timing.line_sent()
                 await worker.queue_frame(TTSSpeakFrame(text, append_to_context=False))
 
             speech = watcher.speech = Speech(speak, self._hub.focus)
