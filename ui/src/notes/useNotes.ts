@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { newId } from './blocks'
 import { createShelf } from './shelf'
-import type { Note, Session } from './store'
+import type { Note } from './store'
 
 // reading `localStorage` itself throws when the browser forbids it
 const shelf = createShelf(() => localStorage, newId)
@@ -17,9 +17,9 @@ export function useNotes() {
 
 export const keep = (note: Note) => shelf.keep(note)
 
-/** A new empty note: for a session, or a general one. */
-export const create = (session?: Session) =>
-  keep({ id: newId(), title: '', blocks: [{ id: newId(), kind: 'text', text: '' }], updated: 0, rev: 0, session })
+/** A new empty general note. */
+export const create = () =>
+  keep({ id: newId(), title: '', blocks: [{ id: newId(), kind: 'text', text: '' }], updated: 0, rev: 0 })
 
 /** Deletes a note after the operator agrees. True when it is gone. */
 export function discard(note: Note): boolean {

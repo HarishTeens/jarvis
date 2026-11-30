@@ -1,11 +1,13 @@
 import { lazy, StrictMode, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Chat } from './Chat'
+import { Resizer, useWidth } from './Resizer'
 import { Notes } from './notes/Notes'
-import { SideNotes } from './notes/SideNotes'
 import { Scratch } from './Scratch'
 import { Sidebar } from './Sidebar'
 import { Tabs } from './Tabs'
+import { Alerts } from './todos/Alerts'
+import { SideTodos } from './todos/SideTodos'
 import './style.css'
 import { useServer } from './useServer'
 
@@ -17,16 +19,20 @@ declare global {
 // set before Excalidraw loads: its fonts come from this server, not a CDN
 window.EXCALIDRAW_ASSET_PATH = `${location.origin}/assets/`
 
+// the left pane takes at most this share of the window
+const LEFT = { initial: 320, min: 220, max: () => window.innerWidth * 0.45 }
+
 // Excalidraw is large: it loads when the canvas first opens
 const Canvas = lazy(() => import('./Canvas'))
 
 function App() {
   const { state, dispatch, send, online, canvas: canvasEvents } = useServer()
   const active = state.tabs.find(t => t.id === state.active)
+  const left = useWidth('jarvis.leftWidth', LEFT)
   const [canvas, setCanvas] = useState(false)
   const [notes, setNotes] = useState(false) // the notepad, in place of a chat or the canvas
-  const [beside, setBeside] = useState(false) // the notes beside a chat: closed until asked for
-  // the present names of the sessions, for their notes
+  const [beside, setBeside] = useState(false) // the to-dos beside a chat: closed until asked for
+  // the present names of the sessions, for their notes and to-dos
   const titles = new Map([...(state.sessions ?? []), ...state.tabs].map(s => [s.id, s.title]))
   const showChat = () => {
     setCanvas(false)
@@ -55,7 +61,7 @@ function App() {
     if (canvas) setUsed(true)
   }, [canvas])
   return (
-    <div className="app">
+    <div className="app" style={{ gridTemplateColumns: `${left.width}px auto minmax(0, 1fr)` }}>
       <Sidebar
         state={state}
         dispatch={dispatch}
@@ -63,6 +69,7 @@ function App() {
         online={online}
         onOpen={showChat}
       />
+      <Resizer label="Width of the left pane" pane="left" size={left} />
       <main>
         <nav>
           <Tabs
@@ -99,6 +106,7 @@ function App() {
           </button>
         </nav>
         {!online && <p className="failure">Connecting to the workspace server…</p>}
+        <Alerts titles={titles} />
         {state.errors.map((error, i) => (
           <p key={i} className="failure" onClick={() => dispatch({ type: 'dismiss', index: i })}>
             {error} (click to dismiss)
@@ -136,7 +144,7 @@ function App() {
             <div className="work-main">
               <Chat key={active.id} tab={active} send={send} />
             </div>
-            <SideNotes session={{ id: active.id, title: active.title }} open={beside} onToggle={setBeside} />
+            <SideTodos session={{ id: active.id, title: active.title }} open={beside} onToggle={setBeside} />
           </div>
         ) : (
           <p className="empty">Open a session from the list, or start one with +.</p>

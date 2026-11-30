@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { TodoList } from '../todos/TodoList'
+import { useTodos } from '../todos/useTodos'
 import { Page } from './Page'
 import { groups, preview } from './summary'
 import { create, discard, keep, useNotes } from './useNotes'
@@ -10,6 +12,12 @@ const when = (at: number) => new Date(at).toLocaleDateString(undefined, { day: '
 /** All notes at once: the general ones, then those of each session. One opens to edit. */
 export function Notes({ titles }: Props) {
   const { notes, unsaved } = useNotes()
+  // sessions with something left to do, so a to-do is in reach when its tab is closed
+  const { todos } = useTodos()
+  const [listed, setListed] = useState<string[]>([])
+  const waiting = [...new Set(todos.filter(t => !t.done).map(t => t.session.id))].filter(id => !listed.includes(id))
+  if (waiting.length) setListed([...listed, ...waiting]) // a list stays while its last item is ticked
+  const lists = listed.flatMap(id => todos.find(t => t.session.id === id)?.session ?? [])
   const [openId, setOpenId] = useState('')
   const open = notes.find(n => n.id === openId)
 
@@ -41,6 +49,12 @@ export function Notes({ titles }: Props) {
         </small>
       </div>
       <div className="all-notes">
+        {lists.map(session => (
+          <section key={session.id} aria-label={`To-dos: ${titles.get(session.id) || session.title}`}>
+            <h2>To-dos: {titles.get(session.id) || session.title}</h2>
+            <TodoList session={session} />
+          </section>
+        ))}
         {groups(notes, titles).map(group => (
           <section key={group.id} aria-label={group.label}>
             <h2>{group.label}</h2>

@@ -48,8 +48,10 @@ On Apple silicon, the GPU speech model is used once it is on disk; `uv run scrip
 | --- | --- |
 | Recall, open and start sessions | "What was I working on yesterday?" |
 | Send work, stop it, redirect it | Jarvis picks the session, sends your words as you said them and adds its own note, marked as its own. It does not announce the send; the screen shows it. |
-| Keep notes | **Notes**, top right, lists every note at once: general ones, then those of each session. Beside a chat, **‹ Notes** opens that session's own notes. A note has a title, headings, lists, code and text; start a line with `#`, `-`, `1.` or three backticks. They are saved in your browser's local storage, only in that browser. |
+| Keep notes | **Notes**, top right, lists every note at once. A note has a title, headings, lists, code and text; start a line with `#`, `-`, `1.` or three backticks. |
+| Keep to-dos with reminders | Beside a chat, **‹ To-dos** opens that session's list. Tick items off and give any of them a reminder time. A reminder shows on the page, and as a system notification if you allow it. **Reminders ring only while the Jarvis page is open**; one that fell due meanwhile shows when you open it. Notes and to-dos are saved in your browser's local storage, only in that browser. |
 | Come back to your tabs | The tabs that are open come back when the app starts again, with the one that was in front. No worker starts until you send something. |
+| Size the panes | Drag the line beside the left pane or the to-do panel, or focus it and use the arrow keys. A double click resets it. Your browser keeps the widths. |
 | Arrange the tabs | Drag a tab, or focus it and press Alt+Shift+Left or Right. Your browser keeps the order. |
 | Change a session's model | "Switch the scraper to Sonnet." The choice is kept for that session; "back to the default" ends it. |
 | Rename a session tab | "Rename the scraper tab to price crawler." The name is saved with the session. |
