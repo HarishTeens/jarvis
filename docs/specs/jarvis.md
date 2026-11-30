@@ -210,6 +210,7 @@ tool returns at once, and results come back later as events.
 | `read_session(id, range)` | Read history, newest first, with a size limit |
 | `open_tab(id)` / `focus_tab(id)` | Load a conversation and show it |
 | `start_session(folder, name)` | New worker in a folder |
+| `list_models()`, `set_model(id, model)` | The models Claude Code offers, and the model of one session, kept between runs. Models with no auto mode are refused. Only in a turn that answers you |
 | `rename_session(id, title)` | Rename a session and its tab, saved as the session's custom title. Only in a turn that answers you |
 | `send(id, utterance_ids, context, parts)` | Send your words, or the parts of them meant for that session, and labelled context |
 | `interrupt(id)` | Stop a turn |
@@ -365,6 +366,12 @@ the voice said is dropped as an echo when the speech began while that audio play
 it once the voice is quiet. The log gives when each dropped speech began, not its words. A
 spoken message that is only "thank you" is dropped too, since Whisper makes it up from a
 cough or noise. With the GPU model, the log gives Whisper's scores for each part, no words.
+
+**Speaker match test (log only).** `uv run scripts/voice_match.py` makes a voice profile from
+the calibration recordings in `~/.config/jarvis/speaker/`. While it is there, the log gives
+for each transcribed clip how closely the voice matches, and how long the clip is. Nothing is
+blocked: other voices can still give commands. No sound or words are kept for it.
+`uv run scripts/voice_match.py off` removes the profile and the model.
 
 A live check in headless Chrome with a recorded question as the microphone
 passed: transcript, reply and speech. Talking while the next line was being generated

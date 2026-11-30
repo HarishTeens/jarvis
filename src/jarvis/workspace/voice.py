@@ -37,6 +37,7 @@ from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
 from pipecat.workers.runner import WorkerRunner
 
 from .. import engines, services, settings
+from . import speaker
 from . import stt as recognition
 from .hub import Hub
 from .orchestrator import Orchestrator
@@ -205,6 +206,9 @@ class Voice:
                 params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
             )
             stt = await asyncio.to_thread(recognition.create, service("stt", env), env)
+            matcher = await asyncio.to_thread(speaker.load, settings.CONFIG_DIR / "speaker")
+            if matcher is not None:  # a test: it logs how well each voice matches
+                stt = speaker.watched(stt, matcher)
             tts = await asyncio.to_thread(services.tts, service("tts", env), speed=1.0)
             context = LLMContext()
             analyzer = LoggedTurn(params=SmartTurnParams(stop_secs=FALLBACK_SECONDS))

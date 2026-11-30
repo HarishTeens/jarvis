@@ -168,7 +168,7 @@ def row(info: Any, last: float) -> dict[str, Any]:
     return {
         "id": info.session_id,
         "title": info.custom_title or info.summary or info.first_prompt or "session",
-        "cwd": info.cwd or "",
+        "cwd": info.cwd or recorded_folder(info.session_id),
         "branch": info.git_branch or "",
         "last": last,
     }
@@ -269,4 +269,14 @@ def keep_title(session_id: str) -> None:
 def folder(session_id: str) -> str:
     """The folder a session runs in."""
     info = claude_agent_sdk.get_session_info(session_id)
-    return (info.cwd or "") if info else ""
+    if info is None:
+        return ""
+    return info.cwd or recorded_folder(session_id)
+
+
+def recorded_folder(session_id: str) -> str:
+    """The folder from anywhere in the transcript. The SDK looks only at its start, so a
+    session whose first message comes after large records, such as snapshots of edited
+    files, has no folder there."""
+    path = index().get(session_id)
+    return next((r["cwd"] for r in records(path) if r.get("cwd")), "") if path else ""

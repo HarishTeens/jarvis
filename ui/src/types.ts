@@ -17,6 +17,7 @@ export type Summary = {
   id: string
   cwd: string
   title: string
+  model: string // the operator's choice; empty: no choice
   state: 'idle' | 'working' | 'needs_you' | 'failed'
   readonly: boolean
   live: boolean

@@ -330,6 +330,62 @@ async def test_the_title_is_saved_where_claude_code_reads_it(tmp_path, monkeypat
     assert file.stat().st_size == size  # nothing to do
 
 
+async def test_a_model_is_chosen_for_one_session_and_used_when_it_runs(tmp_path):
+    hub, driver, agent, brain, tab = await setup(tmp_path)
+    other = await hub.new(str(tmp_path))
+    brain.steps = [lambda: agent.set_model(tab.id, "Sonnet 5.5")]
+    await agent.hear("switch it to sonnet")
+    await agent.drain()
+    assert tab.model == "sonnet" and not other.model and not driver.opened
+    await hub.send(tab.id, "work")  # the worker starts with the choice
+    await hub.send(other.id, "work")
+    assert [o.model for o in driver.opened] == ["sonnet", None]
+    for wanted, expected in (("claude-opus-5-5", "opus"), ("default", None)):
+        brain.steps = [lambda w=wanted: agent.set_model(tab.id, w)]
+        await agent.hear("change it")  # a running worker changes at once
+        await agent.drain()
+        assert driver.connections[0].model_changes[-1] == expected
+    assert tab.model == "" and not driver.connections[1].model_changes
+
+
+async def test_a_model_needs_the_operator_a_known_name_and_auto_mode(tmp_path):
+    _hub, driver, agent, brain, tab = await setup(tmp_path)
+    for wanted in ("gpt-5", "claude-haiku-4-5"):
+        brain.steps = [lambda w=wanted: agent.set_model(tab.id, w)]
+        await agent.hear("change the model")
+        await agent.drain()
+    assert "offers: opus" in brain.refused[0] and "auto mode" in brain.refused[1]
+    await _hub.send(tab.id, "work")
+    brain.steps = [lambda: agent.set_model(tab.id, "opus")]
+    await finish_with(driver, "Switch this session to opus.")
+    await agent.drain()
+    assert "only when the operator" in brain.refused[-1]
+    assert tab.model == "" and not driver.connections[0].model_changes
+
+
+async def test_a_change_the_worker_refuses_is_not_kept(tmp_path):
+    hub, driver, _agent, _brain, tab = await setup(tmp_path)
+    await hub.send(tab.id, "work")
+
+    async def refuse(model):
+        raise RuntimeError("no access")
+
+    driver.connections[0].set_model = refuse
+    with pytest.raises(HubError, match="no access"):
+        await hub.set_model(tab.id, "opus")
+    assert tab.model == "" and hub.model_of(tab.id) == ""
+
+
+async def test_a_sessions_model_is_kept_between_runs(tmp_path):
+    first, _ = make(tmp_path, models=tmp_path / "models.json")
+    tab = await first.new(str(tmp_path))
+    await first.set_model(tab.id, "opus")
+    second, _ = make(tmp_path, models=tmp_path / "models.json")
+    assert second.model_of(tab.id) == "opus"
+    await second.set_model(tab.id, "default")
+    assert make(tmp_path, models=tmp_path / "models.json")[0].model_of(tab.id) == ""
+
+
 async def test_news_of_a_session_is_not_timed_as_a_reply(tmp_path):
     hub, driver, agent, brain, tab = await setup(tmp_path)
     agent.voice = FakeSpeech()
@@ -615,3 +671,29 @@ async def test_the_scratchpad_refuses_what_it_cannot_show(tmp_path):
         with pytest.raises(HubError):
             await agent.show(**wrong)
     assert agent.scratch.items == []
+
+
+def test_a_folder_is_found_behind_the_part_the_sdk_reads(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    sid = str(uuid.uuid4())
+    file = tmp_path / "projects" / "-work" / f"{sid}.jsonl"
+    file.parent.mkdir(parents=True)
+    # snapshots of edited files, which have no folder, fill the first 64 KB
+    snapshot = {"type": "file-history-snapshot", "snapshot": {"files": "x" * 9000}}
+    message = {
+        "type": "user",
+        "sessionId": sid,
+        "cwd": "/work",
+        "uuid": str(uuid.uuid4()),
+        "message": {"role": "user", "content": "fix the build"},
+        "timestamp": "2026-01-01T00:00:00Z",
+    }
+    title = {"type": "custom-title", "customTitle": "Build", "sessionId": sid}
+    lines = [snapshot] * 8 + [message] + [snapshot] * 8 + [title]
+    file.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    assert history.folder(sid) == "/work"
+    # and in the list of sessions, also when it is searched by dates
+    assert [(r["id"], r["cwd"]) for r in history.recent()] == [(sid, "/work")]
+    listed = history.sessions(0, 4_000_000_000)
+    assert [(r["id"], r["cwd"]) for r in listed] == [(sid, "/work")]
+    assert history.folder(str(uuid.uuid4())) == ""

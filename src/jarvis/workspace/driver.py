@@ -37,16 +37,25 @@ class Opening:
     session_id: str
     resume: str | None = None
     fork: bool = False
+    model: str | None = None  # the operator's choice for this session
 
 
 class Connection(Protocol):
     async def send(self, text: str) -> None: ...
     async def interrupt(self) -> None: ...
+    async def set_model(self, model: str | None) -> None:
+        """None: the model a session has with no choice."""
+        ...
+
     async def close(self) -> None: ...
 
 
 class Driver(Protocol):
     async def open(self, opening: Opening, on_event: OnEvent, ask: Ask) -> Connection: ...
+    async def models(self) -> list[dict[str, Any]]:
+        """The models Claude Code offers: value, displayName, resolvedModel, supportsAutoMode."""
+        ...
+
     async def elsewhere(self) -> set[str]:
         """The ids of the sessions that run now. The hub asks only about sessions it has no
         connection to, so each of these runs in another process."""
@@ -65,6 +74,11 @@ def events(message: Any) -> list[Event]:
     if isinstance(message, SystemMessage):
         return [{"type": "turn_start"}] if message.subtype == "init" else []
     if isinstance(message, AssistantMessage):
+        used = (
+            [{"type": "model", "model": message.model}]
+            if str(message.model).startswith("claude")
+            else []
+        )
         shown: list[dict[str, Any]] = []
         for block in message.content:
             if isinstance(block, TextBlock):
@@ -73,7 +87,9 @@ def events(message: Any) -> list[Event]:
                 shown.append(
                     {"type": "tool", "id": block.id, "name": block.name, "input": block.input}
                 )
-        return [{"type": "assistant", "id": message.uuid, "blocks": shown}] if shown else []
+        if not shown:
+            return used
+        return [*used, {"type": "assistant", "id": message.uuid, "blocks": shown}]
     if isinstance(message, UserMessage) and isinstance(message.content, list):
         return [
             {
@@ -100,7 +116,10 @@ def events(message: Any) -> list[Event]:
 
 
 class SdkConnection:
-    def __init__(self, client: ClaudeSDKClient, on_event: OnEvent) -> None:
+    def __init__(
+        self, client: ClaudeSDKClient, on_event: OnEvent, model: str | None = None
+    ) -> None:
+        self._default = model
         self._client = client
         self._on_event = on_event
         self._reader = asyncio.create_task(self._read())
@@ -122,6 +141,9 @@ class SdkConnection:
     async def interrupt(self) -> None:
         await self._client.interrupt()
 
+    async def set_model(self, model: str | None) -> None:
+        await self._client.set_model(model or self._default)
+
     async def close(self) -> None:
         self._reader.cancel()
         await self._client.disconnect()
@@ -131,6 +153,7 @@ class SdkDriver:
     def __init__(self, *, model: str | None = None) -> None:
         self.cli = shutil.which("claude")
         self.model = model
+        self._offered: list[dict[str, Any]] = []
 
     async def open(self, opening: Opening, on_event: OnEvent, ask: Ask) -> SdkConnection:
         async def can_use_tool(name: str, data: dict[str, Any], context: Any) -> Any:
@@ -144,7 +167,7 @@ class SdkDriver:
             ClaudeAgentOptions(
                 cwd=opening.cwd,
                 cli_path=self.cli,
-                model=self.model,
+                model=opening.model or self.model,
                 resume=opening.resume,
                 fork_session=opening.fork,
                 session_id=opening.session_id if new else None,
@@ -158,7 +181,19 @@ class SdkDriver:
             )
         )
         await client.connect()
-        return SdkConnection(client, on_event)
+        info = await client.get_server_info()
+        self._offered = (info or {}).get("models") or self._offered
+        return SdkConnection(client, on_event, self.model)
+
+    async def models(self) -> list[dict[str, Any]]:
+        if not self._offered:  # no worker has run yet: ask a client that sends nothing
+            options = ClaudeAgentOptions(
+                cli_path=self.cli, extra_args={"no-session-persistence": None}
+            )
+            async with ClaudeSDKClient(options) as client:
+                info = await client.get_server_info()
+            self._offered = (info or {}).get("models") or []
+        return self._offered
 
     async def elsewhere(self) -> set[str]:
         if self.cli is None:

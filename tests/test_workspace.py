@@ -14,6 +14,10 @@ class FakeConnection:
     def __init__(self, on_event, ask):
         self.on_event, self.ask = on_event, ask
         self.sent, self.closed = [], False
+        self.model_changes = []
+
+    async def set_model(self, model):
+        self.model_changes.append(model)
 
     async def send(self, text):
         self.sent.append(text)
@@ -36,6 +40,17 @@ class FakeDriver:
 
     async def elsewhere(self):
         return self.running
+
+    async def models(self):
+        def model(value, name, resolved, auto=True):
+            keys = ("value", "displayName", "resolvedModel", "supportsAutoMode")
+            return dict(zip(keys, (value, name, resolved, auto), strict=True))
+
+        return [
+            model("opus", "Opus 5.5", "claude-opus-5-5"),
+            model("sonnet", "Sonnet 5.5", "claude-sonnet-5-5"),
+            model("claude-haiku-4-5", "Haiku 4.5", "claude-haiku-4-5", None),
+        ]
 
 
 def make(tmp_path, **kwargs):

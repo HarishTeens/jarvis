@@ -92,7 +92,7 @@ export function Tabs({ tabs, active, onSelect, onClose }: Props) {
               if (neighbour) move(tab.id, neighbour.id, step > 0)
             }}
             aria-keyshortcuts="Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"
-            title={`${tab.title}\n${tab.cwd}\nDrag to move, or press Alt+Shift+Left or Right`}
+            title={`${tab.title}\n${tab.cwd}\n${tab.model ? `Model: ${tab.model}\n` : ''}Drag to move, or press Alt+Shift+Left or Right`}
           >
             <span>{tab.title}</span> <b>{BADGE[tab.state] || (tab.unread ? '○' : '')}</b>
           </button>

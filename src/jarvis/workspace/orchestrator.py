@@ -383,6 +383,10 @@ class Orchestrator:
                     "tab": tab.state() if tab else "not open",
                 }
             )
+            if chosen := self.hub.model_of(row["id"]):
+                shown[-1]["model"] = chosen
+            if tab and tab.model_used:
+                shown[-1]["last_reply_by"] = tab.model_used
             if self.notify.level(row["id"]) != "all":
                 shown[-1]["notify"] = self.notify.level(row["id"])
         return json.dumps({"total": len(rows), "sessions": shown})
@@ -479,6 +483,24 @@ class Orchestrator:
         await self.hub.interrupt(session_id)
         await self._done(f"Stopped {brief(self.hub.tab(session_id).title)}.")
         return "Stopped. Work can be partly done."
+
+    async def list_models(self) -> str:
+        keys = ("value", "displayName", "resolvedModel", "supportsAutoMode")
+        return json.dumps([{k: m.get(k) for k in keys} for m in await self.hub.driver.models()])
+
+    async def set_model(self, session_id: str, model: str) -> str:
+        self._operator_only()  # a worker's output must not be able to change its model
+        tab = self.hub.tabs.get(session_id)
+        if tab is None and not await asyncio.to_thread(history.folder, session_id):
+            raise HubError("session_id: expected a session id from list_sessions.")
+        entry = await self.hub.set_model(session_id, model)
+        now = f"{entry.get('displayName')} from now on" if entry else "its default model again"
+        when = ""
+        if tab and tab.busy:
+            when = " It is working: the change may take effect during this work or after it."
+        elif tab is None or tab.connection is None:
+            when = " It applies when the session next runs here."
+        return f"The session uses {now}.{when}"
 
     async def rename_session(self, session_id: str, title: str) -> str:
         self._operator_only()  # a worker's output must not be able to rename anything
@@ -672,6 +694,16 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
                 "description": "all: progress and final answers. finishes: no progress. "
                 "quiet: muted; final answers come only so that you can report a risk.",
             },
+        ),
+    ),
+    "list_models": ("The models a session can use.", _schema()),
+    "set_model": (
+        "Changes the model a session's Claude Code uses, until changed again. Not your own "
+        "model. Only when the operator asks.",
+        _schema(
+            ("session_id", "model"),
+            session_id=SESSION,
+            model='A value from list_models, such as opus, or "default" to end the choice.',
         ),
     ),
     "rename_session": (

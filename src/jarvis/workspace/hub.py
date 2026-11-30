@@ -48,6 +48,8 @@ class Tab:
     draft: str = ""  # the assistant text that streams now
     connection: Connection | None = None
     used: float = field(default_factory=time.monotonic)
+    model: str = ""  # the operator's choice; empty: no choice
+    model_used: str = ""  # the model of the worker's last reply
     unsaved_title: str = ""  # a new name that waits for the transcript to exist
     asks: dict[str, tuple[dict[str, Any], asyncio.Future[dict[str, Any]]]] = field(
         default_factory=dict
@@ -72,6 +74,7 @@ class Tab:
             "id": self.id,
             "cwd": self.cwd,
             "title": self.title,
+            "model": self.model,
             "state": self.state(),
             "readonly": self.readonly,
             "live": self.connection is not None,
@@ -91,11 +94,14 @@ class Hub:
         trusted: Callable[[Path], bool],
         own: Path,
         max_workers: int = MAX_WORKERS,
+        models: Path | None = None,  # where each session's model is kept between runs
     ) -> None:
         self.driver = driver
         self.tabs: dict[str, Tab] = {}
         self._trusted = trusted
         self._own_file = own
+        self._models_file = models
+        self._chosen = self._read_models()  # session id: model
         self._max = max_workers
         self._listeners: set[Listener] = set()
         self._opening = asyncio.Lock()
@@ -139,6 +145,64 @@ class Hub:
         self._own_file.parent.mkdir(parents=True, exist_ok=True)
         self._own_file.write_text(json.dumps(sorted(ids)), encoding="utf-8")
 
+    # models
+
+    def _read_models(self) -> dict[str, str]:
+        if self._models_file is None:
+            return {}
+        try:
+            held = json.loads(self._models_file.read_text(encoding="utf-8"))
+            return {str(k): str(v) for k, v in held.items()}
+        except (OSError, ValueError, AttributeError):
+            return {}
+
+    def _choose(self, session_id: str, model: str) -> None:
+        if model:
+            self._chosen[session_id] = model
+        else:
+            self._chosen.pop(session_id, None)
+        if self._models_file is not None:
+            self._models_file.parent.mkdir(parents=True, exist_ok=True)
+            self._models_file.write_text(json.dumps(self._chosen), encoding="utf-8")
+
+    def model_of(self, session_id: str) -> str:
+        return self._chosen.get(session_id, "")
+
+    async def set_model(self, session_id: str, wanted: str) -> dict[str, Any] | None:
+        """Chooses the model of a session, by a name Claude Code offers. A running worker
+        changes now, any other when it starts. "default" ends the choice, and gives None."""
+        offered = await self.driver.models()
+        name = " ".join(wanted.lower().split())
+        entry = None
+        if name != "default":
+            keys = ("value", "resolvedModel", "displayName")
+            entry = next(
+                (m for m in offered if name in [str(m.get(k, "")).lower() for k in keys]), None
+            )
+            if entry is None:
+                names = ", ".join(f"{m['value']} ({m.get('displayName')})" for m in offered)
+                raise HubError(f"There is no model {wanted!r}. Claude Code offers: {names}.")
+            if not entry.get("supportsAutoMode"):  # workers run in auto mode
+                raise HubError(
+                    f"{entry.get('displayName')} does not support auto mode, which the "
+                    "sessions run in. Pick another model."
+                )
+        value = str(entry["value"]) if entry else ""
+        tab = self.tabs.get(session_id)
+        if tab is None:
+            self._choose(session_id, value)
+            return entry
+        async with tab.lock:  # a worker must not start with the old choice meanwhile
+            if tab.connection is not None:
+                try:
+                    await tab.connection.set_model(value or None)
+                except Exception as error:
+                    raise HubError(f"The model was not changed: {error}") from error
+            self._choose(session_id, value)
+            tab.model, tab.model_used = value, ""
+        await self._changed(tab)
+        return entry
+
     # tabs
 
     def tab(self, tab_id: str) -> Tab:
@@ -157,6 +221,7 @@ class Hub:
             tab = self.tabs.get(session_id) or Tab(
                 session_id, cwd, title or Path(cwd).name, messages
             )
+            tab.model = self.model_of(session_id)
             self.tabs[session_id] = tab
         if tab.connection is None:
             tab.readonly = session_id in await self.driver.elsewhere()
@@ -211,6 +276,8 @@ class Hub:
         source = self.tab(tab_id)
         self._check_trust(Path(source.cwd))
         tab = Tab(str(uuid.uuid4()), source.cwd, f"{source.title} (copy)", list(source.messages))
+        tab.model = source.model
+        self._choose(tab.id, tab.model)
         self.tabs[tab.id] = tab
         await self._connect(tab, resume=source.id, fork=True)
         await self._emit({"type": "tab", "tab": tab.full()})
@@ -360,7 +427,13 @@ class Hub:
             async def ask(tool: str, data: dict[str, Any]) -> dict[str, Any]:
                 return await self._ask(tab, tool, data)
 
-            opening = Opening(cwd=tab.cwd, session_id=tab.id, resume=resume, fork=fork)
+            opening = Opening(
+                cwd=tab.cwd,
+                session_id=tab.id,
+                resume=resume,
+                fork=fork,
+                model=tab.model or None,
+            )
             tab.connection = await self.driver.open(opening, on_event, ask)
             tab.readonly = False
         self._remember(tab.id)
@@ -419,6 +492,8 @@ class Hub:
             tab.draft = ""
             tab.messages.append(message)
             await self._emit({"type": "message", "id": tab.id, "message": message})
+        elif kind == "model":
+            tab.model_used = event["model"]
         elif kind == "tool_result":
             history.attach(tab.messages, event["id"], event["text"], event["error"])
             await self._emit(event | {"id": tab.id, "tool_id": event["id"]})

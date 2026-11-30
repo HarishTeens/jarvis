@@ -181,6 +181,7 @@ def serve() -> None:
         SdkDriver(model=os.environ.get("JARVIS_WORKSPACE_MODEL") or None),
         trusted=terminal.trusted,
         own=settings.CONFIG_DIR / "workspace-sessions.json",
+        models=settings.CONFIG_DIR / "workspace-models.json",
     )
     model = os.environ.get("JARVIS_ORCHESTRATOR_MODEL") or MODEL
 
