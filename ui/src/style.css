@@ -47,6 +47,7 @@ nav { display: flex; border-bottom: 1px solid var(--line); overflow-x: auto; ali
 .tab button:first-child { flex: 1; display: flex; justify-content: center; gap: 6px; min-width: 0; align-items: center; }
 .tab button:first-child span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tab.on button { border-color: var(--accent); } .tab.working b { color: var(--accent); } .tab.needs_you b { color: var(--warn); } .tab.failed b { color: var(--bad); }
+.tab.dragged { opacity: 0.45; } .tab.drop-before { box-shadow: inset 3px 0 var(--accent); } .tab.drop-after { box-shadow: inset -3px 0 var(--accent); }
 .stop-all { margin: 6px 8px 6px auto; flex-shrink: 0; align-self: center; }
 section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 header { display: flex; justify-content: space-between; padding: 6px 16px; }

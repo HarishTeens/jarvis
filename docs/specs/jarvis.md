@@ -210,6 +210,7 @@ tool returns at once, and results come back later as events.
 | `read_session(id, range)` | Read history, newest first, with a size limit |
 | `open_tab(id)` / `focus_tab(id)` | Load a conversation and show it |
 | `start_session(folder, name)` | New worker in a folder |
+| `rename_session(id, title)` | Rename a session and its tab, saved as the session's custom title. Only in a turn that answers you |
 | `send(id, utterance_ids, context, parts)` | Send your words, or the parts of them meant for that session, and labelled context |
 | `interrupt(id)` | Stop a turn |
 | `say(text, tab?)` | The only way to speak; switches tab as the line starts |
@@ -361,7 +362,9 @@ browser side is the browser's own WebRTC: the pipecat browser transport was drop
 it loads a script from `c.daily.co` and reports to Sentry. A transcript that repeats what
 the voice said is dropped as an echo when the speech began while that audio played or within
 1 s after, so worker text read aloud does not come back as your command, and you can repeat
-it once the voice is quiet. The log gives when each dropped speech began, not its words.
+it once the voice is quiet. The log gives when each dropped speech began, not its words. A
+spoken message that is only "thank you" is dropped too, since Whisper makes it up from a
+cough or noise. With the GPU model, the log gives Whisper's scores for each part, no words.
 
 A live check in headless Chrome with a recorded question as the microphone
 passed: transcript, reply and speech. Talking while the next line was being generated

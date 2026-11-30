@@ -238,6 +238,34 @@ def title(session_id: str) -> str:
     return (info.custom_title or info.summary or "") if info else ""
 
 
+def rename(session_id: str, title: str) -> None:
+    """Saves the title in the transcript, where Claude Code reads it too. Raises
+    FileNotFoundError for a session with no transcript."""
+    claude_agent_sdk.rename_session(session_id, title)
+
+
+def keep_title(session_id: str) -> None:
+    """Writes a chosen name at the end of the transcript again when it is no longer seen.
+    The SDK looks for titles only near the start and the end of the file, so after a long
+    turn an automatic title would take the place of the name."""
+    path = index().get(session_id)
+    if path is None:
+        return
+    chosen = ""
+    with path.open(encoding="utf-8", errors="replace") as file:
+        for line in file:
+            if '"custom-title"' not in line:
+                continue
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            if record.get("type") == "custom-title":  # the latest one counts, whoever set it
+                chosen = record.get("customTitle") or chosen
+    if chosen and title(session_id) != chosen:
+        rename(session_id, chosen)
+
+
 def folder(session_id: str) -> str:
     """The folder a session runs in."""
     info = claude_agent_sdk.get_session_info(session_id)

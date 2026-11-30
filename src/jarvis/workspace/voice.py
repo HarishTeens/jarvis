@@ -238,6 +238,9 @@ class Voice:
                 if recognition.from_the_list(text):
                     logger.info("voice: dropped a piece of the word list")
                     return
+                if recognition.lone_thanks(text):
+                    logger.info("voice: dropped a lone thank you")
+                    return
                 if speech is not None and (echo := speech.echo(text, began)):
                     logger.info("voice: dropped an echo of the agent's own voice: {}", echo)
                     return

@@ -39,6 +39,12 @@ def from_the_list(heard: str) -> bool:
     return start and sum(word in listed for word in got) / len(got) >= ECHO_SHARE
 
 
+def lone_thanks(heard: str) -> bool:
+    """True when the transcript is only "thank you". Whisper makes that up from a cough or
+    other noise, and the operator does not say it alone."""
+    return words(heard) == ["thank", "you"]
+
+
 def use_mlx(env: Mapping[str, str]) -> bool:
     """True when the GPU model can run now. JARVIS_WORKSPACE_STT=cpu turns it off."""
     if env.get("JARVIS_WORKSPACE_STT") == "cpu":
@@ -56,7 +62,7 @@ def use_mlx(env: Mapping[str, str]) -> bool:
     return True
 
 
-def transcribe(sound: np.ndarray) -> str:
+def transcribe(sound: np.ndarray, scores: bool = True) -> str:
     """Blocks. The sound is mono floats at 16 kHz."""
     import mlx_whisper
 
@@ -67,7 +73,23 @@ def transcribe(sound: np.ndarray) -> str:
         initial_prompt=VOCABULARY,
         temperature=0.0,
     )
-    parts = [s["text"].strip() for s in found["segments"] if s["no_speech_prob"] < NO_SPEECH]
+    parts = []
+    for segment in found["segments"]:
+        kept = segment["no_speech_prob"] < NO_SPEECH
+        if kept:
+            parts.append(segment["text"].strip())
+        if scores:  # numbers only, to tune the filters against noise taken for words
+            logger.info(
+                "voice: Whisper scores for {:.1f}-{:.1f}s of the clip: no speech {:.2f}, "
+                "average log probability {:.2f}, {}",
+                segment["start"],
+                segment["end"],
+                segment["no_speech_prob"],
+                segment["avg_logprob"],
+                "kept" if kept else "left out",
+            )
+    if scores and not found["segments"]:
+        logger.info("voice: Whisper found no part with words, so there are no scores")
     return " ".join(parts).strip()
 
 
@@ -115,6 +137,7 @@ def create(service: settings.Service, env: Mapping[str, str]) -> STTService:
                 yield TranscriptionFrame(text, self._user_id, time_now_iso8601(), None)
 
     logger.info("voice: speech recognition is {} on the GPU", MLX_TURBO)
-    transcribe(np.zeros(RATE, np.float32))  # loads the model before the operator speaks
+    # loads the model before the operator speaks
+    transcribe(np.zeros(RATE, np.float32), scores=False)
     options: dict[str, Any] = {"model": MLX_TURBO}
     return timed(OnGPU(settings=OnGPU.Settings(**options)))

@@ -17,6 +17,7 @@ from loguru import logger
 from . import history
 from .driver import Connection, Driver, Event, Opening
 
+TITLE_CHARS = 80  # a tab shows a short name
 MAX_WORKERS = 4
 STOP_SECONDS = 20.0
 QUESTION = "AskUserQuestion"
@@ -47,6 +48,7 @@ class Tab:
     draft: str = ""  # the assistant text that streams now
     connection: Connection | None = None
     used: float = field(default_factory=time.monotonic)
+    unsaved_title: str = ""  # a new name that waits for the transcript to exist
     asks: dict[str, tuple[dict[str, Any], asyncio.Future[dict[str, Any]]]] = field(
         default_factory=dict
     )
@@ -170,6 +172,39 @@ class Hub:
         self.tabs[tab.id] = tab
         await self._emit({"type": "tab", "tab": tab.full()})
         return tab
+
+    async def rename(self, session_id: str, title: str) -> str:
+        """Renames a session, with its tab if it is open. Gives the title as saved."""
+        title = " ".join(title.split())
+        if not title or len(title) > TITLE_CHARS:
+            raise HubError(f"A title needs 1 to {TITLE_CHARS} characters.")
+        tab = self.tabs.get(session_id)
+        try:
+            await asyncio.to_thread(history.rename, session_id, title)
+        except FileNotFoundError:
+            if tab is None or not tab.fresh:
+                raise HubError("There is no saved session with that id.") from None
+            tab.unsaved_title = title  # saved when the first turn ends
+        except ValueError:
+            raise HubError("There is no saved session with that id.") from None
+        else:
+            if tab:
+                tab.unsaved_title = ""
+        if tab:
+            tab.title = title
+            await self._changed(tab)
+        return title
+
+    async def _save_title(self, tab: Tab) -> None:
+        """Saves a name that waits, and keeps a saved one where it is still seen."""
+        try:
+            if tab.unsaved_title:
+                await asyncio.to_thread(history.rename, tab.id, tab.unsaved_title)
+                tab.unsaved_title = ""
+            else:
+                await asyncio.to_thread(history.keep_title, tab.id)
+        except (OSError, ValueError) as error:  # tried again when the next turn ends
+            logger.warning("workspace: a title was not saved: {}", type(error).__name__)
 
     async def fork(self, tab_id: str) -> Tab:
         """Continues a copy of a session, for one that runs in another process."""
@@ -348,6 +383,7 @@ class Hub:
         tab.idle.set()
         if connection is not None:
             await connection.close()
+            await self._save_title(tab)  # the worker writes as it closes
 
     def _refuse(self, tab: Tab, why: str) -> None:
         for _, future in tab.asks.values():
@@ -393,6 +429,7 @@ class Hub:
         elif kind == "turn_end":
             tab.busy, tab.draft, tab.fresh = False, "", False
             tab.failed = event["error"]
+            await self._save_title(tab)
             tab.idle.set()
             await self._emit(
                 {

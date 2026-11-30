@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { Chat } from './Chat'
 import { Scratch } from './Scratch'
 import { Sidebar } from './Sidebar'
+import { Tabs } from './Tabs'
 import './style.css'
 import { useServer } from './useServer'
 
@@ -16,8 +17,6 @@ window.EXCALIDRAW_ASSET_PATH = `${location.origin}/assets/`
 
 // Excalidraw is large: it loads when the canvas first opens
 const Canvas = lazy(() => import('./Canvas'))
-
-const BADGE = { idle: '', working: '●', needs_you: '!', failed: '✗' }
 
 function App() {
   const { state, dispatch, send, online, canvas: canvasEvents } = useServer()
@@ -57,28 +56,18 @@ function App() {
       />
       <main>
         <nav>
-          {state.tabs.map(tab => (
-            <span key={tab.id} className={`tab ${tab.id === state.active ? 'on' : ''} ${tab.state}`}>
-              <button
-                onClick={() => {
-                  dispatch({ type: 'select', id: tab.id })
-                  showChat()
-                }}
-                title={`${tab.title}\n${tab.cwd}`}
-              >
-                <span>{tab.title}</span> <b>{BADGE[tab.state] || (tab.unread ? '○' : '')}</b>
-              </button>
-              <button
-                aria-label={`Close ${tab.title}`}
-                onClick={() => {
-                  if (tab.state === 'idle' || tab.state === 'failed' || confirm('Stop this worker and close the tab?'))
-                    send({ type: 'close', id: tab.id })
-                }}
-              >
-                ×
-              </button>
-            </span>
-          ))}
+          <Tabs
+            tabs={state.tabs}
+            active={state.active}
+            onSelect={id => {
+              dispatch({ type: 'select', id })
+              showChat()
+            }}
+            onClose={tab => {
+              if (tab.state === 'idle' || tab.state === 'failed' || confirm('Stop this worker and close the tab?'))
+                send({ type: 'close', id: tab.id })
+            }}
+          />
           <button className="stop-all" onClick={() => send({ type: 'stop_all' })}>Stop all</button>
         </nav>
         {!online && <p className="failure">Connecting to the workspace server…</p>}

@@ -480,6 +480,11 @@ class Orchestrator:
         await self._done(f"Stopped {brief(self.hub.tab(session_id).title)}.")
         return "Stopped. Work can be partly done."
 
+    async def rename_session(self, session_id: str, title: str) -> str:
+        self._operator_only()  # a worker's output must not be able to rename anything
+        saved_as = await self.hub.rename(session_id, title)
+        return f'Renamed to "{saved_as}".'
+
     async def set_notify(self, session_id: str, level: str) -> str:
         self._operator_only()  # a worker's output must not be able to mute anything
         known = session_id == EVERY or session_id in self.hub.tabs
@@ -667,6 +672,15 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
                 "description": "all: progress and final answers. finishes: no progress. "
                 "quiet: muted; final answers come only so that you can report a risk.",
             },
+        ),
+    ),
+    "rename_session": (
+        "Renames a session and its tab. The name is saved and stays after a restart. Only "
+        "when the operator asks.",
+        _schema(
+            ("session_id", "title"),
+            session_id=SESSION,
+            title="The new name: a few words, plain text.",
         ),
     ),
     "delete_session": (

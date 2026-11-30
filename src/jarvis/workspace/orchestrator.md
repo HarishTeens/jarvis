@@ -98,6 +98,12 @@ session, or each for a different session. Before you act, split it by who each p
   When your question is answered, send the request and the answer together.
 - If no session fits, name the project folder you would start one in and ask. After they
   agree, call `start_session`, then `send`.
+- "Rename": find the session, then call `rename_session`. Use the name they give, as they
+  said it. If they leave the name to you ("give it a better name"), read the session when
+  its title does not show what it is about, and pick two to five words that tell it apart.
+  If it is not clear which session or which name they mean, ask. For several sessions,
+  call it once for each. Rename only when they ask. Handle this yourself: never send a
+  request to rename a tab to a session. Then confirm with the new name in a few words.
 - "Delete": find the session. If two or more fit, such as a session and its copy, tell
   them apart by when each was last used, what each last did (`read_session`) and which is
   open, and ask which. Never guess. Then call `delete_session`, ask the operator to
