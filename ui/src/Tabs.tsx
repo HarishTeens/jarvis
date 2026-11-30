@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { moved, ordered } from './tabOrder'
 import type { Tab } from './types'
 
 const BADGE = { idle: '', working: '●', needs_you: '!', failed: '✗' }
 const KEY = 'jarvis.tabOrder'
-const DRAG = 'application/x-jarvis-tab' // so that dragged text or files move nothing
+const SLACK = 6 // pixels the pointer can move in a click
+const EDGE = 40 // this near an end of the bar, a drag scrolls it
 
 function saved(): string[] {
   try {
@@ -40,13 +41,45 @@ export function Tabs({ tabs, active, onSelect, onClose }: Props) {
       // with no storage the order lasts until the page reloads
     }
   }
+  // Dragging follows the pointer. The drag and drop of browsers does not work in all of them.
+  const press = useRef<{ id: string; x: number; moving: boolean } | null>(null)
+  const swallow = useRef(false) // the click that ends a drag selects nothing
+
   const done = () => {
+    press.current = null
     setDragged('')
     setDrop(null)
   }
-  const side = (event: React.DragEvent) => {
-    const box = event.currentTarget.getBoundingClientRect()
-    return event.clientX > box.left + box.width / 2
+  /** Where a tab dropped at `x` goes: beside the tab there, or the one at that end. */
+  const place = (bar: Element, x: number): Drop | null => {
+    const all = Array.from(bar.querySelectorAll<HTMLElement>('.tab'))
+    const under = all.find(one => x < one.getBoundingClientRect().right) ?? all.at(-1)
+    if (!under?.dataset.id) return null
+    const box = under.getBoundingClientRect()
+    return { id: under.dataset.id, after: x > box.left + box.width / 2 }
+  }
+  const follow = (event: React.PointerEvent<HTMLElement>) => {
+    const held = press.current
+    if (!held) return
+    if (!held.moving && Math.abs(event.clientX - held.x) < SLACK) return
+    held.moving = true
+    setDragged(held.id)
+    const bar = event.currentTarget.closest('nav')
+    if (!bar) return
+    const box = bar.getBoundingClientRect()
+    if (event.clientX < box.left + EDGE) bar.scrollLeft -= 16
+    if (event.clientX > box.right - EDGE) bar.scrollLeft += 16
+    setDrop(place(bar, event.clientX))
+  }
+  const release = (event: React.PointerEvent<HTMLElement>) => {
+    const held = press.current
+    const bar = event.currentTarget.closest('nav')
+    if (held?.moving && bar) {
+      swallow.current = true
+      const to = place(bar, event.clientX)
+      if (to) move(held.id, to.id, to.after)
+    }
+    done()
   }
 
   return (
@@ -61,30 +94,29 @@ export function Tabs({ tabs, active, onSelect, onClose }: Props) {
             tab.id === dragged ? 'dragged' : '',
             drop?.id === tab.id ? (drop.after ? 'drop-after' : 'drop-before') : '',
           ].join(' ')}
-          draggable
-          onDragStart={event => {
-            event.dataTransfer.setData(DRAG, tab.id)
-            event.dataTransfer.effectAllowed = 'move'
-            setDragged(tab.id)
-          }}
-          onDragOver={event => {
-            if (!event.dataTransfer.types.includes(DRAG)) return
-            event.preventDefault()
-            const after = side(event)
-            if (drop?.id !== tab.id || drop.after !== after) setDrop({ id: tab.id, after })
-          }}
-          onDrop={event => {
-            const id = event.dataTransfer.getData(DRAG)
-            if (!id) return
-            event.preventDefault()
-            move(id, tab.id, side(event))
-            done()
-          }}
-          onDragEnd={done}
+          data-id={tab.id}
         >
           <button
-            onClick={() => onSelect(tab.id)}
+            onClick={event => {
+              // a key press gives a click with no count, and always selects
+              if (!swallow.current || event.detail === 0) onSelect(tab.id)
+              swallow.current = false
+            }}
+            onPointerDown={event => {
+              swallow.current = false
+              if (event.button !== 0) return
+              press.current = { id: tab.id, x: event.clientX, moving: false }
+              event.currentTarget.setPointerCapture(event.pointerId)
+            }}
+            onPointerMove={follow}
+            onPointerUp={release}
+            onPointerCancel={done}
             onKeyDown={event => {
+              if (event.key === 'Escape' && press.current) {
+                swallow.current = true
+                done()
+                return
+              }
               const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key]
               if (!step || !event.altKey || !event.shiftKey) return
               event.preventDefault()
