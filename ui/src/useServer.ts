@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { initial, reduce } from './state'
+import { edits } from './table/edits'
 import type { CanvasEvent } from './types'
 
 const RETRY_MS = 2000
@@ -43,7 +44,8 @@ export function useServer() {
       ws.onmessage = event => {
         setOnline(true)
         const data = JSON.parse(event.data)
-        if (String(data.type).startsWith('canvas_')) canvas.current?.(data)
+        if (String(data.type).startsWith('table_')) edits.receive(data)
+        else if (String(data.type).startsWith('canvas_')) canvas.current?.(data)
         else dispatch(data)
       }
       ws.onclose = () => {
@@ -63,6 +65,8 @@ export function useServer() {
     if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(command))
     else dispatch({ type: 'error', text: 'Not connected to the workspace server.' })
   }, [])
+
+  useEffect(() => edits.connect(send), [send])
 
   return { state, dispatch, send, online, canvas }
 }

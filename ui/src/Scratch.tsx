@@ -90,7 +90,7 @@ export function Scratch({ items, current, onSelect }: Props) {
           </Markdown>
         </div>
       ) : shown.kind === 'table' ? (
-        <DataTable key={item.id} title={shown.title} content={shown.content} />
+        <DataTable key={item.id} item={item.id} title={shown.title} content={shown.content} />
       ) : shown.kind === 'mermaid' ? (
         <Mermaid key={`${item.id}-${index}`} title={shown.title} source={shown.content} />
       ) : (

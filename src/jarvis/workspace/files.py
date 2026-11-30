@@ -8,6 +8,7 @@ and the folders of the open sessions. Hidden files and folders are left out."""
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import os
@@ -15,6 +16,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import csvedit
 from .hub import HubError
 from .scratch import TABLE_CHARS
 
@@ -26,6 +28,8 @@ LOOKED_AT = 50_000  # entries in one search, so a huge folder cannot hold it up
 FOUND = 20
 BYTES = 20_000_000
 ROWS = 5000
+EDITS = 5000  # in one save
+EDIT_CHARS = 50_000  # of one new value
 COLUMNS = 50
 CELL_CHARS = 300
 
@@ -100,11 +104,10 @@ class Table:
     shown: int
     columns: int
     cut: bool  # columns or long cells were left out
+    path: str = ""  # of the file, for a save
 
 
-def table(wanted: str, within: list[Path]) -> Table:
-    """A file as a table for the GUI, its first line as the header. The GUI draws each
-    cell as plain text."""
+def _load(wanted: str, within: list[Path]) -> tuple[Path, bytes]:
     try:
         path = Path(wanted).expanduser().resolve(strict=True)
     except (OSError, RuntimeError, ValueError):
@@ -117,7 +120,7 @@ def table(wanted: str, within: list[Path]) -> Table:
     try:
         if path.stat().st_size > BYTES:
             raise HubError(f"That file is larger than {BYTES // 1_000_000} MB.")
-        data = path.read_bytes()
+        return path, path.read_bytes()
     except PermissionError:
         raise HubError(
             "This computer does not let the app read that file. On a Mac, allow the terminal "
@@ -125,11 +128,33 @@ def table(wanted: str, within: list[Path]) -> Table:
         ) from None
     except OSError as error:
         raise HubError(f"The file was not read: {type(error).__name__}.") from None
+
+
+def _text(data: bytes) -> str:
     if b"\0" in data and not data.startswith((b"\xff\xfe", b"\xfe\xff")):
         raise HubError("That file is not text.")
     encoding = "utf-16" if data.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
-    text = data.decode(encoding, errors="replace")
-    delimiter = "\t" if path.suffix.lower() == ".tsv" else _delimiter(text)
+    return data.decode(encoding, errors="replace")
+
+
+def _sign(path: Path, text: str) -> str:
+    return "\t" if path.suffix.lower() == ".tsv" else _delimiter(text)
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def table(wanted: str, within: list[Path]) -> Table:
+    """A file as a table for the GUI, its first line as the header. The GUI draws each
+    cell as plain text."""
+    path, data = _load(wanted, within)
+    return _table(path, data)
+
+
+def _table(path: Path, data: bytes) -> Table:
+    text = _text(data)
+    delimiter = _sign(path, text)
     try:
         lines = (line for line in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))
         header = next((line for line in lines if line), None)
@@ -146,7 +171,82 @@ def table(wanted: str, within: list[Path]) -> Table:
                 kept.append(line)
     except csv.Error:
         raise HubError("That file could not be read as CSV.") from None
-    return _pack(path.name, header, kept, count, width)
+    return _pack(path, header, kept, count, width, digest(data), _locked(path, data, delimiter))
+
+
+def _locked(path: Path, data: bytes, delimiter: str) -> str:
+    """Why the file cannot be edited; empty when it can."""
+    try:
+        text, _, _ = csvedit.decode(data)
+    except ValueError:
+        return "its text is not UTF-8 or UTF-16, so saving could damage it"
+    try:
+        csvedit.records(text, delimiter)
+    except ValueError:
+        return "its form is unusual, so saving could damage it"
+    return "" if os.access(path, os.W_OK) else "the file is read-only"
+
+
+def _unchanged(wanted: str, seen: str, within: list[Path]) -> tuple[Path, bytes]:
+    """The file as it was shown. Raises when it changed since."""
+    path, data = _load(wanted, within)
+    if str(path) != wanted or digest(data) != seen:
+        raise HubError(
+            "The file changed since it was shown, so nothing was saved. Show it again, then "
+            "make your changes there."
+        )
+    return path, data
+
+
+def cell(wanted: str, seen: str, row: int, column: int, within: list[Path]) -> str:
+    """The whole text of a cell that the table shows cut."""
+    path, data = _unchanged(wanted, seen, within)
+    text = _text(data)
+    rows = [r for r in csv.reader(io.StringIO(text, newline=""), delimiter=_sign(path, text)) if r]
+    if not (0 <= row < len(rows) - 1) or column < 0:
+        raise HubError("The file does not have that cell.")
+    line = rows[row + 1]
+    return line[column] if column < len(line) else ""
+
+
+def save(wanted: str, seen: str, edits: list[list[object]], within: list[Path]) -> Table:
+    """Writes changed cells into the file, over it, with no backup. Each edit is the row
+    under the header from 0, the column and the new text. Gives the table as saved."""
+    changes: dict[tuple[int, int], str] = {}
+    for each in edits:
+        match each:
+            case [int(row), int(column), str(value)] if len(value) <= EDIT_CHARS:
+                if "\0" in value or not (0 <= row < ROWS and 0 <= column < COLUMNS):
+                    raise HubError("A change cannot be saved.")
+                changes[row, column] = value
+            case _:
+                raise HubError("A change cannot be saved.")
+    if not changes or len(changes) > EDITS:
+        raise HubError(f"A save takes 1 to {EDITS} changed cells.")
+    path, data = _unchanged(wanted, seen, within)
+    if reason := _locked(path, data, _sign(path, _text(data))):
+        raise HubError(f"This file cannot be edited: {reason}.")
+    text, mark, encoding = csvedit.decode(data)
+    delimiter = _sign(path, text)
+    try:
+        new = mark + csvedit.changed(text, delimiter, changes).encode(encoding)
+    except UnicodeError:
+        raise HubError("A new value has a character that cannot be saved.") from None
+    except ValueError:
+        raise HubError("The change could not be written safely. Nothing was saved.") from None
+    if len(new) > BYTES:
+        raise HubError(f"The file would be larger than {BYTES // 1_000_000} MB.")
+    # the separator is found from the first line: it must be found the same way next time
+    if _sign(path, _text(new)) != delimiter:
+        raise HubError("The change would make the separator unclear. Nothing was saved.")
+    saved = _table(path, new)  # before the write: a table that cannot be shown is not saved
+    try:
+        csvedit.write(path, new, data)
+    except PermissionError:
+        raise HubError("The file or its folder does not allow writing.") from None
+    except OSError as error:
+        raise HubError(f"Not saved: {type(error).__name__}.") from None
+    return saved
 
 
 def _delimiter(text: str) -> str:
@@ -155,32 +255,45 @@ def _delimiter(text: str) -> str:
     return max(",;\t|", key=lambda sign: len(next(csv.reader([first], delimiter=sign), [])))
 
 
-def _pack(name: str, header: list[str], rows: list[list[str]], count: int, width: int) -> Table:
+def _pack(
+    path: Path,
+    header: list[str],
+    rows: list[list[str]],
+    count: int,
+    width: int,
+    seen: str,
+    locked: str,
+) -> Table:
     columns = min(width, COLUMNS)
     cut = width > COLUMNS
 
-    def cells(line: list[str]) -> list[str]:
+    def cells(line: list[str], long: list[int]) -> list[str]:
         nonlocal cut
         kept = []
         for i in range(columns):
             value = line[i] if i < len(line) else ""
             if len(value) > CELL_CHARS:
                 value, cut = f"{value[:CELL_CHARS]}…", True
+                long.append(i)
             kept.append(value)
         return kept
 
-    head = cells(header)
+    head = cells(header, [])
+    long: list[list[int]] = []  # [row, column] of the cells that are shown cut
     # as many rows as the scratchpad takes, with room left for what is around them
-    room = TABLE_CHARS - len(json.dumps(head)) - 200
+    room = TABLE_CHARS - len(json.dumps(head)) - 400
     if room < 0:
         raise HubError("The first line of that file is too long to show.")
     body: list[list[str]] = []
     for line in rows:
-        packed = cells(line)
-        size = len(json.dumps(packed)) + 2
+        marked: list[int] = []
+        packed = cells(line, marked)
+        size = len(json.dumps(packed)) + 2 + 12 * len(marked)
         if room < size:
             break
+        long += [[len(body), column] for column in marked]
         room -= size
         body.append(packed)
-    content = json.dumps({"columns": head, "rows": body, "total": count, "cut": cut})
-    return Table(name, content, count, len(body), width, cut)
+    held = {"columns": head, "rows": body, "total": count, "cut": cut}
+    content = json.dumps(held | {"long": long, "digest": seen, "locked": locked})
+    return Table(path.name, content, count, len(body), width, cut, str(path))

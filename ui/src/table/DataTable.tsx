@@ -1,5 +1,7 @@
-import { type ClipboardEvent, type KeyboardEvent, type PointerEvent, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { type ClipboardEvent, type KeyboardEvent, type PointerEvent, useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { CellEditor } from './CellEditor'
 import { ColumnMenu } from './ColumnMenu'
+import { cellKey, count, edits } from './edits'
 import './sheet.css'
 import {
   clipboard, type Data, filtering, fit, fresh, hiddenBeside, letters, move, NARROW, number, read, shown, toggle,
@@ -11,14 +13,14 @@ const SPARE = 20 // rows drawn above and below those in sight
 const NUMBERS = 46 // the width of the row numbers
 const SLACK = 6 // pixels the pointer can move in a click
 
-type Props = { title: string; content: string }
+type Props = { item: string; title: string; content: string }
 
-export function DataTable({ title, content }: Props) {
+export function DataTable({ item, title, content }: Props) {
   const data = read(content)
   if (!data) return <p className="failure">This table could not be read. Ask to see the file again.</p>
   // one view for each file with these columns, so it is as it was when shown again
   const key = `jarvis.table.${JSON.stringify([title, data.columns])}`
-  return <Sheet key={key} storage={key} title={title} data={data} />
+  return <Sheet key={key} storage={key} item={item} title={title} data={data} />
 }
 
 /** A cell by its place on screen: row 0 is the header, columns count those in sight. */
@@ -30,7 +32,7 @@ function usualWidth(data: Data, column: number) {
   return Math.min(300, Math.max(100, longest * 7 + 14))
 }
 
-function Sheet({ storage, title, data }: { storage: string; title: string; data: Data }) {
+function Sheet({ storage, item, title, data }: { storage: string; item: string; title: string; data: Data }) {
   const [view, setView] = useState<View>(() => {
     try {
       return fit(JSON.parse(localStorage.getItem(storage) ?? 'null'), data.columns.length)
@@ -47,13 +49,25 @@ function Sheet({ storage, title, data }: { storage: string; title: string; data:
   const press = useRef<{ column: number; x: number; moving: boolean } | null>(null)
   const sizing = useRef<{ column: number; x: number; width: number } | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
+  const draft = useSyncExternalStore(edits.subscribe, () => edits.get(item))
+  // the cell being edited, by its place in the file, so it stays the same cell
+  const [editing, setEditing] = useState<{ row: number; column: number; start: string | Promise<string> } | null>(null)
+  const [notice, setNotice] = useState('')
+  const editable = Boolean(data.digest) && !data.locked
+  const changes = count(draft)
+  // saved from elsewhere since the changes were made: they cannot go into the file now
+  const stale = changes > 0 && !draft.saving && draft.digest !== data.digest
 
   const columns = visible(view)
   const lines = shown(data, view)
   const width = (i: number) => view.widths[i] ?? usualWidth(data, i)
   const name = (i: number) => data.columns[i] || `Column ${i + 1}`
   const filtered = Boolean(view.search.trim()) || columns.some(i => filtering(view, i))
-  const cell = ({ r, c }: Spot) => (r === 0 ? data.columns[columns[c]] : lines[r - 1]?.cells[columns[c]]) ?? ''
+  const text = (at: number, column: number) => draft.cells[cellKey(at, column)] ?? data.rows[at]?.[column] ?? ''
+  const cell = ({ r, c }: Spot) => {
+    if (r === 0) return data.columns[columns[c]] ?? ''
+    return lines[r - 1] ? text(lines[r - 1].at, columns[c]) : ''
+  }
   const within = (value: Spot): Spot => ({
     r: Math.max(0, Math.min(value.r, lines.length)),
     c: Math.max(0, Math.min(value.c, columns.length - 1)),
@@ -110,7 +124,66 @@ function Sheet({ storage, title, data }: { storage: string; title: string; data:
     const end = left + width(columns[c]) + NUMBERS
     if (end > view_.scrollLeft + view_.clientWidth) view_.scrollLeft = end - view_.clientWidth
   }
+  const isLong = (row: number, column: number) => data.long.some(([r, c]) => r === row && c === column)
+  /** The text a cell gets, or null when it is the text the file has. */
+  const change_ = (row: number, column: number, value: string): [string, string | null] => [
+    cellKey(row, column),
+    !isLong(row, column) && value === (data.rows[row]?.[column] ?? '') ? null : value,
+  ]
+  /** Opens the editor; `typed` replaces what the cell holds, as typing over it does. */
+  const edit = (spot: Spot, typed?: string) => {
+    setNotice('')
+    if (!editable || draft.saving) return
+    if (spot.r === 0) return setNotice('The header row cannot be edited.')
+    const line = lines[spot.r - 1]
+    if (!line) return
+    const column = columns[spot.c]
+    const held = draft.cells[cellKey(line.at, column)]
+    const start = typed ?? held ?? (isLong(line.at, column) ? edits.whole(item, data.digest, line.at, column) : text(line.at, column))
+    select(spot)
+    reveal(spot)
+    setEditing({ row: line.at, column, start })
+  }
+  const clear = () => {
+    const cleared: [string, string | null][] = []
+    for (let r = Math.max(1, box.top); r <= box.bottom; r++) {
+      for (let c = box.left; c <= box.right; c++) {
+        const line = lines[r - 1]
+        if (line) cleared.push(change_(line.at, columns[c], ''))
+      }
+    }
+    if (cleared.length) edits.set(item, data.digest, cleared)
+  }
+  const save = () => void edits.save(item)
   const keys = (event: KeyboardEvent) => {
+    const command = event.metaKey || event.ctrlKey
+    if (command && event.key.toLowerCase() === 's') {
+      event.preventDefault()
+      save()
+      return
+    }
+    if (event.target === grid.current && editable) {
+      if (command && event.key.toLowerCase() === 'z') {
+        event.preventDefault()
+        if (event.shiftKey) edits.redo(item)
+        else edits.undo(item)
+        return
+      }
+      if (!command && !event.altKey && !event.nativeEvent.isComposing) {
+        if (event.key === 'Enter' || event.key === 'F2') {
+          event.preventDefault()
+          return edit(from)
+        }
+        if (event.key === 'Backspace' || event.key === 'Delete') {
+          event.preventDefault()
+          return clear()
+        }
+        if (event.key.length === 1) {
+          event.preventDefault()
+          return edit(from, event.key)
+        }
+      }
+    }
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
       event.preventDefault()
       setAnchor({ r: 0, c: 0 })
@@ -142,6 +215,7 @@ function Sheet({ storage, title, data }: { storage: string; title: string; data:
       event.preventDefault()
     },
     onPointerEnter: (event: PointerEvent) => event.buttons === 1 && !press.current && !sizing.current && setHead(spot),
+    onDoubleClick: () => edit(spot),
   })
   const marks = (r: number, c: number) => {
     if (r < box.top || r > box.bottom || c < box.left || c > box.right) return ''
@@ -208,13 +282,41 @@ function Sheet({ storage, title, data }: { storage: string; title: string; data:
           Show hidden columns{view.hidden.length ? ` (${view.hidden.length})` : ''}
         </button>
         <button onClick={() => change(fresh(data.columns.length))}>Reset view</button>
-        <span className="gsheet-badge">View only</span>
+        {editable ? (
+          <>
+            <i />
+            <button disabled={!draft.past.length || draft.saving} title="Undo (Cmd+Z)" onClick={() => edits.undo(item)}>Undo</button>
+            <button disabled={!draft.future.length || draft.saving} title="Redo (Shift+Cmd+Z)" onClick={() => edits.redo(item)}>Redo</button>
+            <button disabled={!changes || draft.saving} onClick={() => confirm(`Drop ${changes} unsaved ${changes === 1 ? 'change' : 'changes'}?`) && edits.discard(item)}>
+              Discard
+            </button>
+            <span className="gsheet-state" role="status">
+              {draft.saving ? 'Saving…' : changes ? `${changes} unsaved ${changes === 1 ? 'change' : 'changes'}` : draft.saved ? 'Saved to the file' : 'Double-click a cell to edit'}
+            </span>
+            <button
+              className="gsheet-save"
+              disabled={!changes || draft.saving || stale}
+              title="Overwrites the CSV file with your changes. No backup is kept. (Cmd+S)"
+              onClick={save}
+            >
+              Save to file
+            </button>
+          </>
+        ) : (
+          <span className="gsheet-badge">View only: {data.locked || 'show the file again to edit it'}</span>
+        )}
       </div>
       <div className="gsheet-formula">
         <output aria-label="Selected cells">{many ? `${address({ r: box.top, c: box.left })}:${address({ r: box.bottom, c: box.right })}` : address(from)}</output>
         <b aria-hidden="true">fx</b>
         <div aria-label="Cell content" role="status">{cell(from)}</div>
       </div>
+      {(draft.error || notice) && <p className="gsheet-error" role="alert">{draft.error || notice}</p>}
+      {stale && (
+        <p className="gsheet-error" role="alert">
+          The file was saved after you made these changes, so they cannot be saved. Copy what you need, then press Discard.
+        </p>
+      )}
       {data.total > data.rows.length && (
         <p className="gsheet-warning">
           Only the first {data.rows.length.toLocaleString()} of the file’s {data.total.toLocaleString()} rows are here.
@@ -392,11 +494,42 @@ function Sheet({ storage, title, data }: { storage: string; title: string; data:
                   >
                     {line.number}
                   </th>
-                  {columns.map((i, c) => (
-                    <td key={i} className={`${marks(r, c)} ${numeric.has(i) ? 'num' : ''}`} {...cellEvents({ r, c })}>
-                      {line.cells[i]}
-                    </td>
-                  ))}
+                  {columns.map((i, c) => {
+                    const open = editing?.row === line.at && editing.column === i
+                    const edited = cellKey(line.at, i) in draft.cells
+                    return (
+                      <td
+                        key={i}
+                        className={`${marks(r, c)} ${numeric.has(i) ? 'num' : ''} ${edited ? 'edited' : ''} ${open ? 'editing' : ''}`}
+                        {...cellEvents({ r, c })}
+                      >
+                        {text(line.at, i)}
+                        {open && (
+                          <CellEditor
+                            start={editing.start}
+                            label={`Edit ${letters(view.order.indexOf(i))}${line.number}`}
+                            onSave={() => queueMicrotask(save)}
+                            onProblem={setNotice}
+                            onDone={(value, [down, right]) => {
+                              setEditing(null)
+                              if (value !== null) edits.set(item, data.digest, [change_(line.at, i, value)])
+                              const area = grid.current
+                              if (!area) return
+                              if (down || right) {
+                                const next = within({ r: r + down, c: c + right })
+                                select(next)
+                                reveal(next)
+                              }
+                              // not when the field was left for something else
+                              requestAnimationFrame(() => {
+                                if (document.activeElement === document.body) area.focus({ preventScroll: true })
+                              })
+                            }}
+                          />
+                        )}
+                      </td>
+                    )
+                  })}
                 </tr>
               )
             })}

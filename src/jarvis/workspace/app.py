@@ -82,6 +82,19 @@ async def command(hub: Hub, agent: Orchestrator, data: dict[str, Any], reply: An
             agent.boards.result(str(data["request_id"]), data)
         case "canvas_gone":
             agent.boards.drop(reply)
+        case "table_save" | "table_cell" as kind:
+            asked = {"id": str(data["id"]), "request": str(data["request"])}
+            try:
+                if kind == "table_save":
+                    await agent.save_table(asked["id"], str(data["digest"]), list(data["edits"]))
+                    await reply(asked | {"type": "table_saved"})
+                else:
+                    value = await agent.table_cell(
+                        asked["id"], str(data["digest"]), int(data["row"]), int(data["column"])
+                    )
+                    await reply(asked | {"type": "table_value", "value": value})
+            except HubError as error:  # said beside the table, where the changes still wait
+                await reply(asked | {"type": "table_error", "error": str(error)})
         case "close":
             await hub.close(str(data["id"]))
         case other:

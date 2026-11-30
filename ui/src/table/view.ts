@@ -1,7 +1,15 @@
 // How a table is looked at: the order of its columns, the hidden ones, the sorting and the
 // filters. A column is named by its place in the file. The data is never changed.
 
-export type Data = { columns: string[]; rows: string[][]; total: number; cut: boolean }
+export type Data = {
+  columns: string[]
+  rows: string[][]
+  total: number
+  cut: boolean
+  long: [number, number][] // the cells that are shown cut
+  digest: string // of the file as read; empty: it cannot be edited
+  locked: string // why it cannot be edited
+}
 export type Sort = { column: number; down: boolean }
 export type View = {
   order: number[]
@@ -32,7 +40,15 @@ export function read(content: string): Data | null {
     const held = JSON.parse(content)
     const strings = (list: unknown) => Array.isArray(list) && list.every(x => typeof x === 'string')
     if (!strings(held.columns) || !held.columns.length || !Array.isArray(held.rows) || !held.rows.every(strings)) return null
-    return { columns: held.columns, rows: held.rows, total: Number(held.total) || held.rows.length, cut: held.cut === true }
+    return {
+      columns: held.columns,
+      rows: held.rows,
+      total: Number(held.total) || held.rows.length,
+      cut: held.cut === true,
+      long: Array.isArray(held.long) ? held.long : [],
+      digest: typeof held.digest === 'string' ? held.digest : '',
+      locked: typeof held.locked === 'string' ? held.locked : '',
+    }
   } catch {
     return null
   }
@@ -104,7 +120,7 @@ export function matches(cell: string, filter: string): boolean {
   return held.includes(wanted)
 }
 
-export type Line = { cells: string[]; number: number } // the row number a sheet would show
+export type Line = { cells: string[]; number: number; at: number } // the shown row number, and the place in the file
 
 /** The rows to show. As in a sheet, sorting moves rows and numbers them anew, while
  * filtering leaves rows out and keeps the numbers; the header is row 1. The search looks
@@ -115,13 +131,14 @@ export function shown(data: Data, view: View): Line[] {
   const search = view.search.trim().toLowerCase()
   const out = columns.map(i => [i, new Set(view.excluded[i] ?? [])] as const)
   const ordered = view.sort ? sorted(data.rows, view.sort) : data.rows
+  const places = new Map(data.rows.map((cells, at) => [cells, at]))
   const found: Line[] = []
   ordered.forEach((cells, at) => {
     const kept =
       (!search || columns.some(i => (cells[i] ?? '').toLowerCase().includes(search))) &&
       columns.every(i => matches(cells[i] ?? '', view.filters[i] ?? '')) &&
       out.every(([i, values]) => !values.has(cells[i] ?? ''))
-    if (kept) found.push({ cells, number: at + 2 })
+    if (kept) found.push({ cells, number: at + 2, at: places.get(cells)! })
   })
   return found
 }

@@ -213,7 +213,7 @@ tool returns at once, and results come back later as events.
 | `open_tab(id)` / `focus_tab(id)` | Load a conversation and show it |
 | `start_session(folder, name)` | New worker in a folder |
 | `list_models()`, `set_model(id, model)` | The models Claude Code offers, and the model of one session, kept between runs. Models with no auto mode are refused. Only in a turn that answers you |
-| `find_files(query)`, `show_file(path)` | CSV and TSV files only, under Downloads, Desktop, Documents and open sessions' folders, no hidden ones. The server hands the table to the GUI, which draws each cell as text and sorts, filters, moves and hides columns; no cell reaches the model. Only in a turn that answers you |
+| `find_files(query)`, `show_file(path)` | CSV and TSV files only, under Downloads, Desktop, Documents and open sessions' folders, no hidden ones. The server hands the table to the GUI, which draws each cell as text and sorts, filters, moves and hides columns; no cell reaches the model. The operator can edit cells under the header; a save, which only the GUI can ask for, replaces just those cells' text in the file, in one step and with no backup, and is refused when the file changed since it was read, or is not UTF-8 or UTF-16. Only in a turn that answers you |
 | `rename_session(id, title)` | Rename a session and its tab, saved as the session's custom title. Only in a turn that answers you |
 | `send(id, utterance_ids, context, parts)` | Send your words, or the parts of them meant for that session, and labelled context |
 | `interrupt(id)` | Stop a turn |

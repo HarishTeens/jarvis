@@ -28,8 +28,33 @@ class Scratch:
         self.items: list[dict[str, Any]] = self._load()  # the latest changed last
         self._next = max((int(item["id"][1:]) for item in self.items), default=0)
 
+    def source(self, item: str) -> str:
+        """The file a table item shows; empty when the item is no such table."""
+        found = next((each for each in self.items if each["id"] == item), None)
+        latest = found["versions"][-1] if found else {}
+        return str(latest.get("source", "")) if latest.get("kind") == TABLE else ""
+
+    async def replace_table(self, item: str, content: str) -> None:
+        """A table as it is after a save. Its old content is not kept."""
+        found = next((each for each in self.items if each["id"] == item), None)
+        if found is None:
+            return
+        latest = found["versions"][-1] | {"content": content, "at": time.time()}
+        found["versions"] = [latest]
+        self._save()
+        await self._hub.broadcast(
+            {"type": "scratch", "items": self.items, "current": item, "show": False}
+        )
+
     async def show(
-        self, kind: str, content: str, *, title: str = "", item: str = "", front: bool = False
+        self,
+        kind: str,
+        content: str,
+        *,
+        title: str = "",
+        item: str = "",
+        front: bool = False,
+        source: str = "",
     ) -> str:
         """Adds an item, or gives an item new content. With front, the GUI opens it."""
         if kind not in KINDS and kind != TABLE:
@@ -50,6 +75,7 @@ class Scratch:
         title = title.strip()[:80] or (found["versions"][-1]["title"] if item else "Note")
         found["versions"].append(
             {"kind": kind, "content": content, "title": title, "at": time.time()}
+            | ({"source": source} if source else {})
         )
         del found["versions"][:-KEPT_VERSIONS]
         self.items.append(found)

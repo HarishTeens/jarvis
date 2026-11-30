@@ -157,6 +157,7 @@ class Orchestrator:
         self._chat = chat
         self.notify = Notify(self._progress, notify)
         self.scratch = Scratch(hub, scratch)
+        self._saving = asyncio.Lock()  # of the files the operator edits
         self._turn = 0  # counts the turns that answer the operator
         self._doomed: tuple[str, int] | None = None  # session to delete, the turn that asked
         self.log: list[dict[str, Any]] = saved(chat) if chat else []
@@ -582,12 +583,35 @@ class Orchestrator:
         self._operator_only()
         within = await asyncio.to_thread(self._file_roots)
         drawn = await asyncio.to_thread(files.table, path, within)
-        uid = await self.scratch.show(TABLE, drawn.content, title=drawn.name, front=True)
+        uid = await self.scratch.show(
+            TABLE, drawn.content, title=drawn.name, front=True, source=drawn.path
+        )
         part = f", the first {drawn.shown} of them" if drawn.shown < drawn.rows else ""
         return (
             f"On the scratchpad as item {uid}: {drawn.rows} rows{part}, {drawn.columns} "
             "columns. You cannot see what is in it."
         )
+
+    # The operator's own edits of a shown table. No tool reaches these: only the GUI does.
+
+    def _table_source(self, item: str) -> str:
+        path = self.scratch.source(item)
+        if not path:
+            raise HubError("Show the file again to edit it.")
+        return path
+
+    async def table_cell(self, item: str, seen: str, row: int, column: int) -> str:
+        path = self._table_source(item)
+        within = await asyncio.to_thread(self._file_roots)
+        return await asyncio.to_thread(files.cell, path, seen, row, column, within)
+
+    async def save_table(self, item: str, seen: str, edits: list[list[object]]) -> None:
+        path = self._table_source(item)
+        within = await asyncio.to_thread(self._file_roots)
+        async with self._saving:  # one save at a time: the next one sees the file as it is
+            drawn = await asyncio.to_thread(files.save, path, seen, edits, within)
+        logger.info("workspace: a table was saved, {} cells changed", len(edits))
+        await self.scratch.replace_table(item, drawn.content)
 
     async def _message_text(self, session_id: str, message_id: str) -> str:
         tab = self.hub.tabs.get(session_id)
