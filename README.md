@@ -47,7 +47,7 @@ On Apple silicon, the GPU speech model is used once it is on disk; `uv run scrip
 | You can | How |
 | --- | --- |
 | Recall, open and start sessions | "What was I working on yesterday?" |
-| Send work, stop it, redirect it | Jarvis picks the session, sends your words as you said them and adds its own note, marked as its own. It does not announce the send; the screen shows it. |
+| Send work, stop it, redirect it | Jarvis picks the session and writes your request clearly, with speech recognition mistakes fixed. The session gets that message, not your transcript; its tab shows exactly what was sent. It does not announce the send. It cannot add a step such as a push or a delete that you did not say, or drop a "do not push". |
 | Keep notes | **Notes**, top right, lists every note at once. A note has a title, headings, lists, code and text; start a line with `#`, `-`, `1.` or three backticks. |
 | Keep to-dos with reminders | Beside a chat, **‹ To-dos** opens that session's list. Web addresses in them open with a click. Tick items off and give any of them a reminder time. A reminder shows on the page, and as a system notification if you allow it. **Reminders ring only while the Jarvis page is open**; one that fell due meanwhile shows when you open it. Notes and to-dos are saved in your browser's local storage, only in that browser. |
 | Come back to your tabs | The tabs that are open come back when the app starts again, with the one that was in front. No worker starts until you send something. |
@@ -57,6 +57,7 @@ On Apple silicon, the GPU speech model is used once it is on disk; `uv run scrip
 | Teach it your words | **Words** in the left pane: type a name Jarvis gets wrong and say it three times. The word becomes a hint for speech recognition, and you can approve corrections, such as writing your word when a certain misspelling is heard. Takes are not saved. |
 | Arrange the tabs | Drag a tab, or focus it and press Alt+Shift+Left or Right. Your browser keeps the order. |
 | Change a session's model | "Switch the scraper to Sonnet." The choice is kept for that session; "back to the default" ends it. |
+| Open a web page | "Open GitHub", "open localhost 3000", "search for the pipecat docs". It opens in your default browser, and the screen shows the full address. Jarvis cannot see or close the page. |
 | Close a tab | "Close the scraper tab", or "close the idle tabs". The session is kept. A tab that is working or waiting for you closes only after you say yes. |
 | Rename a session tab | "Rename the scraper tab to price crawler." The name is saved with the session. |
 | Ask for several things at once | Jarvis splits what you said: its own part, and a part for each session. |

@@ -214,9 +214,10 @@ tool returns at once, and results come back later as events.
 | `start_session(folder, name)` | New worker in a folder |
 | `list_models()`, `set_model(id, model)` | The models Claude Code offers, and the model of one session, kept between runs. Models with no auto mode are refused. Only in a turn that answers you |
 | `find_files(query)`, `show_file(path)` | CSV and TSV files only, under Downloads, Desktop, Documents and open sessions' folders, no hidden ones. The server hands the table to the GUI, which draws each cell as text and sorts, filters, moves and hides columns; no cell reaches the model. The operator can edit cells under the header; a save, which only the GUI can ask for, replaces just those cells' text in the file, in one step and with no backup, and is refused when the file changed since it was read, or is not UTF-8 or UTF-16. Only in a turn that answers you |
+| `open_browser_tab(url, search)` | Open an http or https address, or a Google search, in the default browser. No user names in addresses, no other kinds of address, at most 5 a turn, each shown in full. Only in a turn that answers you |
 | `close_tab(id)` | Close a tab and keep its session. One that works or waits closes on a second call in the next operator turn. Only in a turn that answers you |
 | `rename_session(id, title)` | Rename a session and its tab, saved as the session's custom title. Only in a turn that answers you |
-| `send(id, utterance_ids, context, parts)` | Send your words, or the parts of them meant for that session, and labelled context |
+| `send(id, utterance_ids, message)` | Send your request, written clearly by the agent from what you said, marked as written by Jarvis |
 | `interrupt(id)` | Stop a turn |
 | `say(text, tab?)` | The only way to speak; switches tab as the line starts |
 | `show(kind, content or message_id, item?)` | Add or update a scratchpad item |
@@ -347,9 +348,12 @@ worker model.
 **Phase 2** is built: you type to the agent in the left pane. `send`, `interrupt` and
 `start_session` work only in a turn that answers you, `send` needs one of your last 6
 messages, and the server posts its own "Sent to" and "Stopped" lines; "Sent to" is shown
-and not spoken. `parts` splits one message between sessions: the server finds each part in
-your words and cuts it from them, so the model cannot reword it, and notes to the worker
-that it got only a part. Which words belong to a part is the model's choice. The orchestrator
+and not spoken. The session
+gets a message the agent writes, not your transcript, so the code no longer guarantees your
+words. It does check that the message names no step that is hard to undo (push, commit,
+delete, deploy and the like) which you did not say or agree to, and that "do not push" and
+other limits are not dropped. It cannot check the rest of the meaning: the tab shows what was
+sent. The orchestrator
 runs with no built-in tools, no user settings or plugins, and saves no Claude Code transcript.
 `JARVIS_ORCHESTRATOR_MODEL` sets its model (default Haiku).
 

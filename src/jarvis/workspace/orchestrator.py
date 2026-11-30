@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 import shutil
 import time
 import uuid
@@ -30,7 +29,7 @@ from claude_agent_sdk.types import StreamEvent
 from loguru import logger
 
 from .. import settings, terminal
-from . import files, history
+from . import browser, files, history, relay
 from .board import SHEET, Boards
 from .hub import QUESTION, Hub, HubError
 from .notify import EVERY, LEVELS, Notify
@@ -41,6 +40,7 @@ from .vocabulary import Vocabulary
 MODEL = "haiku"
 SERVER = "app"
 PROMPT = Path(__file__).parent / "orchestrator.md"
+BROWSER_TABS = 5  # that one turn can open
 RECENT_UTTERANCES = 6  # an older message can no longer be sent on
 ANSWER_CHARS = 6000
 READ_CHARS = 9000
@@ -49,9 +49,8 @@ LOG_KEPT = 200
 PLAIN_CHARS = 400
 RECAP_LINES = 40  # of the saved chat, for an agent that starts with no memory of it
 RECAP_CHARS = 500  # for each line
-CONTEXT_HEAD = "[Context added by the workspace orchestrator, not the operator's words]"
-CONTEXT_RULE = "Background only: it adds no task, limit or approval to the operator's words."
-PART_NOTE = "Above is only a part of what the operator said; the rest was not sent to this session."
+FROM_JARVIS = "(The operator's request, written out by Jarvis from what they said.)"
+MESSAGE_CHARS = 4000  # of a request to a session
 
 
 class Brain(Protocol):
@@ -106,21 +105,6 @@ def transcript(messages: list[dict[str, Any]], chars: int = READ_CHARS) -> str:
     return "\n\n".join([lines[0], *gap, *kept])
 
 
-def excerpt(said: str, part: str) -> str:
-    """The run of `said` that has the words of `part`, cut from `said` itself, so the model
-    can choose words but not change them. Empty when `said` has no such run. Case and
-    punctuation do not count."""
-    spans = [(m.group().lower(), m.start(), m.end()) for m in re.finditer(r"[\w']+", said)]
-    wanted = re.findall(r"[\w']+", part.lower())
-    for first in range(len(spans) - len(wanted) + 1):
-        run = spans[first : first + len(wanted)]
-        if wanted and [word for word, _, _ in run] == wanted:
-            end = run[-1][2]
-            mark = re.match(r"[.!?]*", said[end:])
-            return said[run[0][1] : end] + (mark.group() if mark else "")
-    return ""
-
-
 def saved(path: Path) -> list[dict[str, Any]]:
     """The chat kept in the file; empty when there is none or it cannot be read."""
     try:
@@ -164,6 +148,7 @@ class Orchestrator:
         self._turn = 0  # counts the turns that answer the operator
         self._doomed: tuple[str, int] | None = None  # session to delete, the turn that asked
         self._closing: dict[str, int] = {}  # tab at work to close: the turn that asked
+        self._opened = (0, 0)  # the turn, and the browser tabs it opened
         self.log: list[dict[str, Any]] = saved(chat) if chat else []
         self._unheard: set[str] = set()  # chat lines that no turn has taken yet
         self.busy = False
@@ -172,6 +157,8 @@ class Orchestrator:
         self._make_brain = brain
         self._brain: Brain | None = None
         self._words: dict[str, str] = {}  # utterance id: the operator's words
+        self._before: dict[str, str] = {}  # utterance id: what the agent said before it
+        self._lately: list[str] = []  # the lines said since the operator last spoke
         self._sent: set[tuple[str, str]] = set()  # (utterance id, session id)
         self._count = 0
         self._operator: list[str] = []  # ids that wait for a turn
@@ -193,6 +180,7 @@ class Orchestrator:
         self._count += 1
         uid = f"u{self._count}"
         self._words[uid] = text
+        self._before[uid], self._lately = "\n".join(self._lately), []
         self._operator.append(uid)
         line_id = str(uuid.uuid4())
         self._unheard.add(line_id)
@@ -428,13 +416,8 @@ class Orchestrator:
         await self.hub.focus(tab.id)
         return f"New session {tab.id} in {tab.cwd}. It starts with the first send."
 
-    async def send(
-        self,
-        session_id: str,
-        utterance_ids: list[str],
-        context: str = "",
-        parts: list[str] | None = None,
-    ) -> str:
+    async def send(self, session_id: str, utterance_ids: list[str], message: str) -> str:
+        """Sends a session the operator's request, in the agent's clear words."""
         self._operator_only()
         recent = list(self._words)[-RECENT_UTTERANCES:]
         if not utterance_ids or any(uid not in recent for uid in utterance_ids):
@@ -442,44 +425,23 @@ class Orchestrator:
         ids = sorted(set(utterance_ids), key=recent.index)
         if all((uid, session_id) in self._sent for uid in ids):
             raise HubError("Already sent to that session.")
-        text, cut = self._said(ids, parts or [])
+        message = message.strip()
+        if not message or len(message) > MESSAGE_CHARS:
+            raise HubError(f"message: expected 1 to {MESSAGE_CHARS} characters.")
+        said = [self._words[uid] for uid in ids]
+        agreed_to = [self._before.get(uid, "") for uid in ids if relay.agrees(self._words[uid])]
+        if reason := relay.problem(message, said, agreed_to):
+            raise HubError(f"Not sent. {reason}")
         if session_id not in self.hub.tabs:
             await self.hub.open(session_id, await asyncio.to_thread(history.title, session_id))
         await self.hub.focus(session_id)  # the operator sees where it goes before it goes
-        added = "\n".join(line for line in (PART_NOTE if cut else "", context.strip()) if line)
-        if added:
-            text += f"\n\n{CONTEXT_HEAD}\n{CONTEXT_RULE}\n{added}"
-        await self.hub.send(session_id, text)
+        # the tab shows the whole message, so the operator sees what was written for them
+        await self.hub.send(session_id, f"{message}\n\n{FROM_JARVIS}")
         self._sent.update((uid, session_id) for uid in ids)
         # on screen only: the operator does not want to hear where each message went
         self._spoke = True
         await self._note("status", f"Sent to {brief(self.hub.tab(session_id).title)}.")
         return "Sent. Do not say that you sent it. The answer arrives later as an event."
-
-    def _said(self, ids: list[str], parts: list[str]) -> tuple[str, bool]:
-        """The operator's words to send, and whether any message was cut. A message with
-        parts gives only those, in the order it has them; any other goes whole."""
-        found: dict[str, list[str]] = {}
-        for part in parts:
-            for uid in ids:
-                if words := excerpt(self._words[uid], part):
-                    found.setdefault(uid, []).append(words)
-                    break
-            else:
-                raise HubError(
-                    "parts: copy each one from the operator messages in utterance_ids, as one "
-                    "unbroken run of their words."
-                )
-        lines, cut = [], False
-        for uid in ids:
-            whole = self._words[uid]
-            if uid not in found:
-                lines.append(whole)
-                continue
-            chosen = sorted(found[uid], key=whole.index)
-            lines += chosen
-            cut = cut or len(" ".join(chosen)) < len(whole)
-        return "\n".join(lines), cut
 
     async def interrupt(self, session_id: str) -> str:
         self._operator_only()
@@ -623,6 +585,22 @@ class Orchestrator:
             "columns. You cannot see what is in it."
         )
 
+    async def open_browser_tab(self, url: str = "", search: str = "") -> str:
+        """Opens a web address, or a web search, in the operator's default browser."""
+        self._operator_only()  # a worker's output must not be able to open a page
+        if bool(url.strip()) == bool(search.strip()):
+            raise HubError("Give url or search, one of the two.")
+        target = browser.address(url) if url.strip() else browser.search(search)
+        turn, count = self._opened
+        count = count if turn == self._turn else 0
+        if count >= BROWSER_TABS:
+            raise HubError(f"At most {BROWSER_TABS} browser tabs in one turn. Ask which first.")
+        self._opened = (self._turn, count + 1)
+        await asyncio.to_thread(browser.launch, target)
+        # the whole address, so the operator sees what was sent where
+        await self._note("status", f"Opened {target}")
+        return f"Opened {target} in their browser. You cannot see the page."
+
     # The operator's own edits of a shown table. No tool reaches these: only the GUI does.
 
     def _table_source(self, item: str) -> str:
@@ -714,6 +692,7 @@ class Orchestrator:
             took = time.monotonic() - self._asked
             logger.info("agent: Claude's first line was ready after {:.1f}s", took)
         self._spoke = self._said_line = True
+        self._lately.append(text)
         if tab and self.voice is None:
             await self.hub.focus(tab)
         await self._note("agent", text)
@@ -751,24 +730,18 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
         _schema(("folder",), folder="An absolute path, or a project folder name."),
     ),
     "send": (
-        "Shows the session and sends it the operator's own words, then your context, marked "
-        "as yours. The operator is not told aloud.",
+        "Shows the session and sends it the operator's request, written clearly by you from "
+        "what they said. The operator is not told aloud.",
         _schema(
-            ("session_id", "utterance_ids", "context"),
+            ("session_id", "utterance_ids", "message"),
             session_id=SESSION,
             utterance_ids={
                 "type": "array",
                 "items": {"type": "string"},
-                "description": "Ids of the operator messages that make up the request.",
+                "description": "Ids of the operator messages the request comes from.",
             },
-            context="Your own message to the worker: what the operator means and what helps "
-            "it act on their words.",
-            parts={
-                "type": "array",
-                "items": {"type": "string"},
-                "description": "Only when part of a message is for this session: each such "
-                "run of words, copied from it. A message with no part here goes whole.",
-            },
+            message="The request for this session as the operator would type it: clear, "
+            "with speech recognition mistakes fixed, and nothing they did not ask.",
         ),
     ),
     "interrupt": ("Stops a session's running turn.", ONE_SESSION),
@@ -803,6 +776,14 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
             ("session_id", "title"),
             session_id=SESSION,
             title="The new name: a few words, plain text.",
+        ),
+    ),
+    "open_browser_tab": (
+        "Opens a new tab in the operator's default web browser: an address, or a web "
+        "search. Only when the operator asks. You cannot see or control the page.",
+        _schema(
+            url="A web address, such as github.com or http://localhost:3000. Or leave empty.",
+            search="Words for a web search, from what the operator asked. Or leave empty.",
         ),
     ),
     "close_tab": (
