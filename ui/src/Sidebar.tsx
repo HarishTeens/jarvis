@@ -9,8 +9,6 @@ type Props = {
   dispatch: Dispatch<Action>
   send: Send
   online: boolean
-  canvas: boolean
-  onCanvas: () => void
   onOpen: () => void
 }
 
@@ -22,8 +20,6 @@ export function Sidebar(props: Props) {
         activity={props.state.activity}
         send={props.send}
         online={props.online}
-        canvas={props.canvas}
-        onCanvas={props.onCanvas}
       />
       <Sessions {...props} />
     </aside>

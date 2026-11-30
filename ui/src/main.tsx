@@ -1,6 +1,7 @@
 import { lazy, StrictMode, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Chat } from './Chat'
+import { Notes } from './notes/Notes'
 import { Scratch } from './Scratch'
 import { Sidebar } from './Sidebar'
 import { Tabs } from './Tabs'
@@ -22,18 +23,25 @@ function App() {
   const { state, dispatch, send, online, canvas: canvasEvents } = useServer()
   const active = state.tabs.find(t => t.id === state.active)
   const [canvas, setCanvas] = useState(false)
-  const showChat = () => setCanvas(false)
+  const [notes, setNotes] = useState(false) // the notepad, in place of a chat or the canvas
+  const [noted, setNoted] = useState(false) // once opened it stays, so unsaved text stays too
+  const showChat = () => {
+    setCanvas(false)
+    setNotes(false)
+  }
   const [pad, setPad] = useState(false) // in the canvas view, the scratchpad instead
   useEffect(showChat, [state.focused])
   // once opened the canvas stays mounted, so the agent can draw while a chat shows
   const [used, setUsed] = useState(false)
   useEffect(() => {
     if (!state.canvasShown) return
+    setNotes(false)
     setCanvas(true)
     setPad(false)
   }, [state.canvasShown])
   useEffect(() => {
     if (!state.scratch.shown) return
+    setNotes(false)
     setCanvas(true)
     setPad(true)
   }, [state.scratch.shown])
@@ -50,8 +58,6 @@ function App() {
         dispatch={dispatch}
         send={send}
         online={online}
-        canvas={canvas}
-        onCanvas={() => setCanvas(!canvas)}
         onOpen={showChat}
       />
       <main>
@@ -68,7 +74,27 @@ function App() {
                 send({ type: 'close', id: tab.id })
             }}
           />
-          <button className="stop-all" onClick={() => send({ type: 'stop_all' })}>Stop all</button>
+          <button
+            className={`canvas-toggle ${canvas ? 'on' : ''}`}
+            aria-pressed={canvas}
+            onClick={() => {
+              setNotes(false)
+              setCanvas(!canvas)
+            }}
+          >
+            Canvas
+          </button>
+          <button
+            className={`notes-toggle ${notes ? 'on' : ''}`}
+            aria-pressed={notes}
+            onClick={() => {
+              setNotes(!notes)
+              setCanvas(false)
+              setNoted(true)
+            }}
+          >
+            Notes
+          </button>
         </nav>
         {!online && <p className="failure">Connecting to the workspace server…</p>}
         {state.errors.map((error, i) => (
@@ -76,6 +102,11 @@ function App() {
             {error} (click to dismiss)
           </p>
         ))}
+        {noted && (
+          <div className={notes ? 'notes-view' : 'notes-view hidden'}>
+            <Notes />
+          </div>
+        )}
         {canvas && (
           <div className="views">
             <button className={pad ? '' : 'on'} aria-pressed={!pad} onClick={() => setPad(false)}>Canvas</button>
@@ -98,7 +129,7 @@ function App() {
             </Suspense>
           </div>
         )}
-        {canvas ? null : active ? (
+        {canvas || notes ? null : active ? (
           <Chat key={active.id} tab={active} send={send} />
         ) : (
           <p className="empty">Open a session from the list, or start one with +.</p>

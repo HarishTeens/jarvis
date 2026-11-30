@@ -48,6 +48,7 @@ On Apple silicon, the GPU speech model is used once it is on disk; `uv run scrip
 | --- | --- |
 | Recall, open and start sessions | "What was I working on yesterday?" |
 | Send work, stop it, redirect it | Jarvis picks the session, sends your words as you said them and adds its own note, marked as its own. It does not announce the send; the screen shows it. |
+| Keep notes | **Notes**, top right: pages with a title, headings, lists, code and text. Start a line with `#`, `-`, `1.` or three backticks. They are saved in your browser's local storage, only in that browser. |
 | Arrange the tabs | Drag a tab, or focus it and press Alt+Shift+Left or Right. Your browser keeps the order. |
 | Change a session's model | "Switch the scraper to Sonnet." The choice is kept for that session; "back to the default" ends it. |
 | Rename a session tab | "Rename the scraper tab to price crawler." The name is saved with the session. |

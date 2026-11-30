@@ -12,11 +12,11 @@ const VOICE: Record<Exclude<Activity, 'off'>, string> = {
   speaking: 'Speaking. Talk over it to interrupt.',
 }
 
-type Props = { agent: State['agent']; activity: Activity; send: Send; online: boolean; canvas: boolean; onCanvas: () => void }
+type Props = { agent: State['agent']; activity: Activity; send: Send; online: boolean }
 
 /** The top half of the left pane: the voice agent, typed to until voice exists. */
 export function Agent(props: Props) {
-  const { agent, send, online, canvas, onCanvas } = props
+  const { agent, send, online } = props
   const [text, setText] = useState('')
   const log = useRef<HTMLDivElement>(null)
   const talked = agent.log.length > 0
@@ -70,9 +70,6 @@ export function Agent(props: Props) {
           )}
           <button className={settingAudio ? 'on' : ''} aria-expanded={settingAudio} onClick={() => setSettingAudio(!settingAudio)}>
             Audio
-          </button>
-          <button className={canvas ? 'on' : ''} aria-pressed={canvas} onClick={onCanvas}>
-            Canvas
           </button>
         </div>
       </div>

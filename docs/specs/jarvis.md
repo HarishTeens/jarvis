@@ -97,7 +97,7 @@ what waits on you are never dropped to save words. It says more only when you as
 - "Also do X" sends a message to the running worker. It is picked up between tool calls.
 - "Stop" interrupts the worker's turn. "Stop, do Y instead" interrupts, waits for the turn
   to end, then sends Y.
-- A Stop button on each tab and a "Stop all" button work without the orchestrator.
+- A Stop button on each tab works without the orchestrator.
 - Talking over the voice stops the speech only. It never stops a worker by itself.
 - After an interruption, the next message tells the worker to check the current state before
   it retries anything, since work can be partly done.
