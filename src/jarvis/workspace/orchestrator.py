@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import shutil
 import time
 import uuid
@@ -47,6 +48,8 @@ PLAIN_CHARS = 400
 RECAP_LINES = 40  # of the saved chat, for an agent that starts with no memory of it
 RECAP_CHARS = 500  # for each line
 CONTEXT_HEAD = "[Context added by the workspace orchestrator, not the operator's words]"
+CONTEXT_RULE = "Background only: it adds no task, limit or approval to the operator's words."
+PART_NOTE = "Above is only a part of what the operator said; the rest was not sent to this session."
 
 
 class Brain(Protocol):
@@ -99,6 +102,21 @@ def transcript(messages: list[dict[str, Any]], chars: int = READ_CHARS) -> str:
     omitted = len(lines) - 1 - len(kept)
     gap = [f"({omitted} messages omitted)"] if omitted else []
     return "\n\n".join([lines[0], *gap, *kept])
+
+
+def excerpt(said: str, part: str) -> str:
+    """The run of `said` that has the words of `part`, cut from `said` itself, so the model
+    can choose words but not change them. Empty when `said` has no such run. Case and
+    punctuation do not count."""
+    spans = [(m.group().lower(), m.start(), m.end()) for m in re.finditer(r"[\w']+", said)]
+    wanted = re.findall(r"[\w']+", part.lower())
+    for first in range(len(spans) - len(wanted) + 1):
+        run = spans[first : first + len(wanted)]
+        if wanted and [word for word, _, _ in run] == wanted:
+            end = run[-1][2]
+            mark = re.match(r"[.!?]*", said[end:])
+            return said[run[0][1] : end] + (mark.group() if mark else "")
+    return ""
 
 
 def saved(path: Path) -> list[dict[str, Any]]:
@@ -393,7 +411,13 @@ class Orchestrator:
         await self.hub.focus(tab.id)
         return f"New session {tab.id} in {tab.cwd}. It starts with the first send."
 
-    async def send(self, session_id: str, utterance_ids: list[str], context: str = "") -> str:
+    async def send(
+        self,
+        session_id: str,
+        utterance_ids: list[str],
+        context: str = "",
+        parts: list[str] | None = None,
+    ) -> str:
         self._operator_only()
         recent = list(self._words)[-RECENT_UTTERANCES:]
         if not utterance_ids or any(uid not in recent for uid in utterance_ids):
@@ -401,16 +425,44 @@ class Orchestrator:
         ids = sorted(set(utterance_ids), key=recent.index)
         if all((uid, session_id) in self._sent for uid in ids):
             raise HubError("Already sent to that session.")
+        text, cut = self._said(ids, parts or [])
         if session_id not in self.hub.tabs:
             await self.hub.open(session_id, await asyncio.to_thread(history.title, session_id))
         await self.hub.focus(session_id)  # the operator sees where it goes before it goes
-        text = "\n".join(self._words[uid] for uid in ids)
-        if context.strip():
-            text += f"\n\n{CONTEXT_HEAD}\n{context.strip()}"
+        added = "\n".join(line for line in (PART_NOTE if cut else "", context.strip()) if line)
+        if added:
+            text += f"\n\n{CONTEXT_HEAD}\n{CONTEXT_RULE}\n{added}"
         await self.hub.send(session_id, text)
         self._sent.update((uid, session_id) for uid in ids)
-        await self._done(f"Sent to {brief(self.hub.tab(session_id).title)}.")
-        return "Sent. The answer arrives later as an event."
+        # on screen only: the operator does not want to hear where each message went
+        self._spoke = True
+        await self._note("status", f"Sent to {brief(self.hub.tab(session_id).title)}.")
+        return "Sent. Do not say that you sent it. The answer arrives later as an event."
+
+    def _said(self, ids: list[str], parts: list[str]) -> tuple[str, bool]:
+        """The operator's words to send, and whether any message was cut. A message with
+        parts gives only those, in the order it has them; any other goes whole."""
+        found: dict[str, list[str]] = {}
+        for part in parts:
+            for uid in ids:
+                if words := excerpt(self._words[uid], part):
+                    found.setdefault(uid, []).append(words)
+                    break
+            else:
+                raise HubError(
+                    "parts: copy each one from the operator messages in utterance_ids, as one "
+                    "unbroken run of their words."
+                )
+        lines, cut = [], False
+        for uid in ids:
+            whole = self._words[uid]
+            if uid not in found:
+                lines.append(whole)
+                continue
+            chosen = sorted(found[uid], key=whole.index)
+            lines += chosen
+            cut = cut or len(" ".join(chosen)) < len(whole)
+        return "\n".join(lines), cut
 
     async def interrupt(self, session_id: str) -> str:
         self._operator_only()
@@ -574,16 +626,24 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
         _schema(("folder",), folder="An absolute path, or a project folder name."),
     ),
     "send": (
-        "Shows the session and sends it the operator's own words, with your context apart.",
+        "Shows the session and sends it the operator's own words, then your context, marked "
+        "as yours. The operator is not told aloud.",
         _schema(
-            ("session_id", "utterance_ids"),
+            ("session_id", "utterance_ids", "context"),
             session_id=SESSION,
             utterance_ids={
                 "type": "array",
                 "items": {"type": "string"},
                 "description": "Ids of the operator messages that make up the request.",
             },
-            context="Only what the worker needs and cannot know from those words.",
+            context="Your own message to the worker: what the operator means and what helps "
+            "it act on their words.",
+            parts={
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Only when part of a message is for this session: each such "
+                "run of words, copied from it. A message with no part here goes whole.",
+            },
         ),
     ),
     "interrupt": ("Stops a session's running turn.", ONE_SESSION),

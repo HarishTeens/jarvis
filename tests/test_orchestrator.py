@@ -3,7 +3,15 @@ import asyncio
 import pytest
 
 from jarvis.workspace.hub import HubError
-from jarvis.workspace.orchestrator import CONTEXT_HEAD, TOOLS, Orchestrator, brief, transcript
+from jarvis.workspace.orchestrator import (
+    CONTEXT_HEAD,
+    CONTEXT_RULE,
+    PART_NOTE,
+    TOOLS,
+    Orchestrator,
+    brief,
+    transcript,
+)
 from test_workspace import finish, make
 
 
@@ -44,9 +52,43 @@ async def test_send_forwards_the_exact_words_with_context_apart(tmp_path):
     brain.steps = [lambda: agent.send(tab.id, ["u1"], "Environment: dev")]
     await agent.hear("lets rerun the tests on the scraper in dev")
     await agent.drain()
-    expected = f"lets rerun the tests on the scraper in dev\n\n{CONTEXT_HEAD}\nEnvironment: dev"
+    expected = f"lets rerun the tests on the scraper in dev\n\n{CONTEXT_HEAD}"
+    expected += f"\n{CONTEXT_RULE}\nEnvironment: dev"
     assert driver.connections[0].sent == [expected]
     assert [line["who"] for line in agent.log] == ["operator", "status"]  # no false error
+
+
+async def test_one_message_is_split_between_sessions_in_the_operators_words(tmp_path):
+    hub, driver, agent, brain, first = await setup(tmp_path)
+    second = await hub.new(str(tmp_path))
+
+    async def split():
+        await agent.send(first.id, ["u1"], "The scraper.", ["run the tests but do not push"])
+        await agent.send(second.id, ["u1"], "", ["update the docs", "And Tag It"])
+
+    brain.steps = [split]
+    await agent.hear(
+        "Jarvis, mute all. Run the tests, but do not push. Then update the docs. and tag it."
+    )
+    await agent.drain()
+    assert not brain.refused
+    assert driver.connections[0].sent == [
+        f"Run the tests, but do not push.\n\n{CONTEXT_HEAD}\n"
+        f"{CONTEXT_RULE}\n{PART_NOTE}\nThe scraper."
+    ]
+    assert driver.connections[1].sent == [
+        f"update the docs.\nand tag it.\n\n{CONTEXT_HEAD}\n{CONTEXT_RULE}\n{PART_NOTE}"
+    ]
+
+
+async def test_a_part_must_be_the_operators_own_words(tmp_path):
+    _hub, driver, agent, brain, tab = await setup(tmp_path)
+    for part in ("push to main", "run tests", "", "run the test"):
+        brain.steps = [lambda part=part: agent.send(tab.id, [f"u{agent._count}"], "", [part])]
+        await agent.hear("run the tests, do not push to the main branch")
+        await agent.drain()
+    assert len(brain.refused) == 4
+    assert not any(connection.sent for connection in driver.connections)
 
 
 async def test_a_turn_for_events_cannot_start_or_stop_work(tmp_path):
@@ -186,7 +228,8 @@ async def test_with_voice_the_speech_moves_the_tab_and_speaks_confirmations(tmp_
     brain.steps = [lambda: agent.send(tab.id, ["u2"])]
     await agent.hear("run it")
     await agent.drain()
-    assert agent.voice.lines[-1][0].startswith("Sent to")
+    assert agent.voice.lines == [("Here.", tab.id)]  # a send is not announced
+    assert agent.log[-1]["who"] == "status" and agent.log[-1]["text"].startswith("Sent to")
 
 
 async def test_lines_of_an_answer_the_operator_talked_over_are_dropped(tmp_path):

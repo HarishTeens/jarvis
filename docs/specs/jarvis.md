@@ -210,7 +210,7 @@ tool returns at once, and results come back later as events.
 | `read_session(id, range)` | Read history, newest first, with a size limit |
 | `open_tab(id)` / `focus_tab(id)` | Load a conversation and show it |
 | `start_session(folder, name)` | New worker in a folder |
-| `send(id, utterance_ids, context)` | Send your words and labelled context |
+| `send(id, utterance_ids, context, parts)` | Send your words, or the parts of them meant for that session, and labelled context |
 | `interrupt(id)` | Stop a turn |
 | `say(text, tab?)` | The only way to speak; switches tab as the line starts |
 | `show(kind, content or message_id, item?)` | Add or update a scratchpad item |
@@ -340,7 +340,10 @@ worker model.
 
 **Phase 2** is built: you type to the agent in the left pane. `send`, `interrupt` and
 `start_session` work only in a turn that answers you, `send` needs one of your last 6
-messages, and the server posts its own "Sent to" and "Stopped" lines. The orchestrator
+messages, and the server posts its own "Sent to" and "Stopped" lines; "Sent to" is shown
+and not spoken. `parts` splits one message between sessions: the server finds each part in
+your words and cuts it from them, so the model cannot reword it, and notes to the worker
+that it got only a part. Which words belong to a part is the model's choice. The orchestrator
 runs with no built-in tools, no user settings or plugins, and saves no Claude Code transcript.
 `JARVIS_ORCHESTRATOR_MODEL` sets its model (default Haiku).
 
