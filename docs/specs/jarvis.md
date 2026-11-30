@@ -359,8 +359,9 @@ a plain "stop", and `start_session` actually creating a session. `set_notify`, p
 your saved speech engine only if it runs on this computer, else Whisper and Kokoro. The
 browser side is the browser's own WebRTC: the pipecat browser transport was dropped, since
 it loads a script from `c.daily.co` and reports to Sentry. A transcript that repeats what
-the voice just said is dropped as an echo, so worker text read aloud does not come back as
-your command.
+the voice said is dropped as an echo when the speech began while that audio played or within
+1 s after, so worker text read aloud does not come back as your command, and you can repeat
+it once the voice is quiet. The log gives when each dropped speech began, not its words.
 
 A live check in headless Chrome with a recorded question as the microphone
 passed: transcript, reply and speech. Talking while the next line was being generated

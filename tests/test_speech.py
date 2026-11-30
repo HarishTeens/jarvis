@@ -1,5 +1,8 @@
 import asyncio
 
+import pytest
+
+from jarvis.workspace import speech as speech_module
 from jarvis.workspace.speech import Speech
 from jarvis.workspace.voice import service
 
@@ -76,13 +79,64 @@ async def test_speaking_with_nothing_to_drop_keeps_the_coming_reply():
     speech.close()
 
 
-async def test_the_agents_own_words_are_an_echo_but_short_answers_are_not():
+LINE = "To test it, ask: Jarvis, can you hear me?"
+ASKED = "Jarvis, can you hear me?"
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(speech_module.time, "monotonic", lambda: now[0])
+    return now
+
+
+async def sounding(clock, text=LINE):
+    """A line whose audio plays from 100 to 105."""
     speech, _ = make()
-    speech.say("The tests failed. Should I ask it to push the fix anyway?")
+    speech.say(text)
     await settle()
-    assert speech.is_echo("should I ask it to push the fix anyway")
-    assert not speech.is_echo("push the fix")
-    assert not speech.is_echo("no, run the linter first and show me the output")
+    speech.voice_started()
+    clock[0] = 105.0
+    return speech
+
+
+async def test_the_operator_can_repeat_the_voice_once_it_is_quiet(clock):
+    speech = await sounding(clock)
+    speech.voice_stopped()
+    clock[0] = 109.0
+    assert speech.echo(ASKED, 106.1) is None
+    assert speech.echo(ASKED, 108.0) is None
+    speech.close()
+
+
+async def test_the_speaker_heard_during_or_just_after_the_voice_is_an_echo(clock):
+    speech = await sounding(clock)
+    assert speech.echo(ASKED, 102.0).after_end is None  # it still plays
+    speech.voice_stopped()
+    clock[0] = 130.0  # a late transcript changes nothing: the start of speech counts
+    assert speech.echo(ASKED, 102.0).after_end is None  # also when it cut the voice off
+    assert speech.echo(ASKED, 105.9).after_end == pytest.approx(0.9)
+    assert speech.echo(ASKED, 99.9)  # the start is an estimate
+    assert speech.echo(ASKED, 98.0) is None  # before the voice
+    speech.close()
+
+
+async def test_other_words_and_short_answers_are_not_an_echo(clock):
+    speech = await sounding(clock, "The tests failed. Should I ask it to push the fix anyway?")
+    assert speech.echo("should I ask it to push the fix anyway", 101.0)
+    assert speech.echo("push the fix", 101.0) is None
+    assert speech.echo("no, run the linter first and show me the output", 101.0) is None
+    speech.close()
+
+
+async def test_the_first_speech_of_a_turn_gives_its_start(clock):
+    speech, _ = make()
+    speech.speech_began(0.2)
+    clock[0] = 104.0
+    speech.speech_began(0.2)  # after a pause in the same turn
+    assert speech.take_onset() == pytest.approx(99.8)
+    speech.speech_began(0.2)
+    assert speech.take_onset() == pytest.approx(103.8)
     speech.close()
 
 

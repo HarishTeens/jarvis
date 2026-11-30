@@ -20,6 +20,7 @@ from pipecat.frames.frames import (
     TTSSpeakFrame,
     UserStartedSpeakingFrame,
     UserStoppedSpeakingFrame,
+    VADUserStartedSpeakingFrame,
     VADUserStoppedSpeakingFrame,
 )
 from pipecat.pipeline.pipeline import Pipeline
@@ -132,6 +133,8 @@ class Watcher(FrameProcessor):
             elif isinstance(frame, BotStoppedSpeakingFrame):
                 speech.voice_stopped()
                 await self._show("listening")
+        if speech is not None and isinstance(frame, VADUserStartedSpeakingFrame):
+            speech.speech_began(frame.start_secs)
         if isinstance(frame, VADUserStoppedSpeakingFrame):
             self._timing.speech_ended(frame.stop_secs)
         await self.push_frame(frame, direction)
@@ -228,14 +231,15 @@ class Voice:
             async def _on_operator(aggregator: Any, strategy: Any, message: Any) -> None:
                 context.set_messages([])  # the orchestrator holds the conversation
                 text = (message.content or "").strip()
+                began = speech.take_onset() if speech is not None else 0.0
                 if not text:
                     return
                 timing.mark("transcript ready")
                 if recognition.from_the_list(text):
                     logger.info("voice: dropped a piece of the word list")
                     return
-                if speech is not None and speech.is_echo(text):
-                    logger.info("voice: dropped an echo of the agent's own voice")
+                if speech is not None and (echo := speech.echo(text, began)):
+                    logger.info("voice: dropped an echo of the agent's own voice: {}", echo)
                     return
                 await self._agent.hear(text)
 

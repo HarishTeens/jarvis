@@ -8,16 +8,41 @@ import re
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 
 START_SECONDS = 8.0  # a line that has not started by now will not
 END_SECONDS = 90.0
-ECHO_SECONDS = 20.0
+ECHO_AFTER = 1.0  # speech that starts later than this after the voice is not its echo
+ECHO_EARLY = 0.2  # the start of speech is an estimate, so it can seem to come first
 ECHO_WORDS = 4  # shorter answers, such as "yes, retry it", often repeat the question
 ECHO_SHARE = 0.8
 
 
 def words(text: str) -> list[str]:
     return re.findall(r"[a-z0-9']+", text.lower())
+
+
+@dataclass
+class Sound:
+    """A stretch of the voice's audio."""
+
+    text: str
+    start: float
+    end: float | None = None  # None while it plays
+
+
+@dataclass(frozen=True)
+class Echo:
+    """When speech taken for an echo began, against the audio it repeats."""
+
+    after_start: float
+    after_end: float | None  # None: the voice still played
+
+    def __str__(self) -> str:
+        began = f"speech began {max(self.after_start, 0):.2f}s after the audio started"
+        if self.after_end is None:
+            return f"{began}, while it played"
+        return f"{began}, {self.after_end:.2f}s after it ended"
 
 
 class Speech:
@@ -34,7 +59,9 @@ class Speech:
         self._started, self._ended = asyncio.Event(), asyncio.Event()
         self._playing = False
         self.answering = False  # the line that plays answers the operator
-        self._said: deque[tuple[float, str]] = deque(maxlen=12)
+        self._line = ""  # the text that was last given to the voice
+        self._sounds: deque[Sound] = deque(maxlen=12)
+        self._onset: float | None = None  # when the operator's turn began
         self._task: asyncio.Task[None] | None = None
 
     def say(self, text: str, tab: str = "", epoch: int | None = None, reply: bool = False) -> bool:
@@ -58,20 +85,45 @@ class Speech:
         self._quiet.set()
 
     def voice_started(self) -> None:
+        if not self._sounds or self._sounds[-1].end is not None:
+            self._sounds.append(Sound(self._line, time.monotonic()))
         self._started.set()
 
     def voice_stopped(self) -> None:
+        if self._sounds and self._sounds[-1].end is None:
+            self._sounds[-1].end = time.monotonic()
         self._ended.set()
 
-    def is_echo(self, heard: str) -> bool:
-        """True when the transcript repeats what the voice just said: the microphone heard
-        the speaker. Such words must never count as the operator's."""
+    def speech_began(self, ago: float) -> None:
+        """Speech was found that began `ago` seconds ago. The first in a turn counts."""
+        if self._onset is None:
+            self._onset = time.monotonic() - ago
+
+    def take_onset(self) -> float:
+        """When the turn that ends now began; the next speech starts a new turn."""
+        onset, self._onset = self._onset, None
+        return time.monotonic() if onset is None else onset
+
+    def echo(self, heard: str, began: float) -> Echo | None:
+        """Not None when the transcript repeats the voice and the speech began while it
+        played or just after: the microphone heard the speaker. Such words must never count
+        as the operator's. The operator may repeat the voice once it has been quiet."""
         got = words(heard)
         if len(got) < ECHO_WORDS:
-            return False
-        since = time.monotonic() - ECHO_SECONDS
-        said = {word for at, line in self._said if at >= since for word in words(line)}
-        return sum(word in said for word in got) / len(got) >= ECHO_SHARE
+            return None
+
+        def over(sound: Sound) -> float:
+            return sound.start + END_SECONDS if sound.end is None else sound.end
+
+        near = [s for s in self._sounds if began <= over(s) + ECHO_AFTER]
+        first = next((s for s in near if s.start - ECHO_EARLY <= began), None)
+        if first is None:
+            return None
+        said = {word for sound in near for word in words(sound.text)}
+        if sum(word in said for word in got) / len(got) < ECHO_SHARE:
+            return None
+        ended = first.end is not None and began > first.end
+        return Echo(began - first.start, began - first.end if ended and first.end else None)
 
     async def _run(self) -> None:
         while self._queue:
@@ -87,12 +139,11 @@ class Speech:
             self._started.clear()
             self._ended.clear()
             self._playing, self.answering = True, reply
-            self._said.append((time.monotonic(), text))
+            self._line = text
             try:
                 await self._speak(text)
                 await asyncio.wait_for(self._started.wait(), START_SECONDS)
                 await asyncio.wait_for(self._ended.wait(), END_SECONDS)
-                self._said.append((time.monotonic(), text))  # echo can arrive after the end
             except TimeoutError:
                 pass
             finally:
