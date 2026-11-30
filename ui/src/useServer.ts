@@ -3,11 +3,28 @@ import { initial, reduce } from './state'
 import type { CanvasEvent } from './types'
 
 const RETRY_MS = 2000
+const SELECTED = 'jarvis.activeTab' // the tab that was in front, for the next visit
+
+function selected(): string | null {
+  try {
+    return localStorage.getItem(SELECTED)
+  } catch {
+    return null
+  }
+}
 
 export type Send = (command: Record<string, unknown>) => void
 
 export function useServer() {
-  const [state, dispatch] = useReducer(reduce, initial)
+  const [state, dispatch] = useReducer(reduce, initial, start => ({ ...start, active: selected() }))
+  useEffect(() => {
+    if (!state.active) return
+    try {
+      localStorage.setItem(SELECTED, state.active)
+    } catch {
+      // the first tab is in front next time
+    }
+  }, [state.active])
   const [online, setOnline] = useState(false)
   const socket = useRef<WebSocket | null>(null)
   // canvas events go to the canvas itself, in order: they are too large and frequent for state

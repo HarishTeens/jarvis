@@ -95,12 +95,15 @@ class Hub:
         own: Path,
         max_workers: int = MAX_WORKERS,
         models: Path | None = None,  # where each session's model is kept between runs
+        open_tabs: Path | None = None,  # where the open tabs are kept between runs
     ) -> None:
         self.driver = driver
         self.tabs: dict[str, Tab] = {}
         self._trusted = trusted
         self._own_file = own
         self._models_file = models
+        self._tabs_file = open_tabs
+        self._unrestored: list[dict[str, Any]] = []  # saved tabs that could not be read now
         self._chosen = self._read_models()  # session id: model
         self._max = max_workers
         self._listeners: set[Listener] = set()
@@ -144,6 +147,88 @@ class Hub:
         ids = self.own() | {session_id}
         self._own_file.parent.mkdir(parents=True, exist_ok=True)
         self._own_file.write_text(json.dumps(sorted(ids)), encoding="utf-8")
+
+    # the open tabs, between runs
+
+    def _keep_tabs(self) -> None:
+        """Called when a tab opens, closes or changes. Stopping the app calls nothing
+        here, so the tabs that were open stay saved."""
+        if self._tabs_file is None:
+            return
+        kept = [
+            {
+                "id": tab.id,
+                "cwd": tab.cwd,
+                "title": tab.title,
+                "fresh": tab.fresh,
+                "unsaved_title": tab.unsaved_title,
+            }
+            for tab in self.tabs.values()
+        ]
+        kept += [each for each in self._unrestored if each["id"] not in self.tabs]
+        try:
+            self._tabs_file.parent.mkdir(parents=True, exist_ok=True)
+            written = self._tabs_file.with_suffix(".new")
+            written.write_text(json.dumps(kept), encoding="utf-8")
+            written.replace(self._tabs_file)  # never half a list
+        except OSError as error:  # the tabs still work
+            logger.warning("workspace: the open tabs were not saved: {}", type(error).__name__)
+
+    def _saved_tabs(self) -> list[dict[str, Any]]:
+        if self._tabs_file is None:
+            return []
+        try:
+            held = json.loads(self._tabs_file.read_text(encoding="utf-8"))
+            return [e for e in held if isinstance(e, dict) and isinstance(e.get("id"), str)]
+        except FileNotFoundError:
+            return []
+        except (OSError, ValueError, TypeError) as error:
+            logger.warning("workspace: the saved tabs were not read: {}", type(error).__name__)
+            return []
+
+    async def restore(self) -> None:
+        """Opens the tabs of the last run, in their order. It starts no Claude process. A
+        session that was deleted is left out; one that cannot be read now stays saved."""
+        saved = self._saved_tabs()
+        if not saved:
+            return
+        started = time.monotonic()
+        try:
+            elsewhere = await self.driver.elsewhere()
+        except Exception as error:  # a send checks again
+            logger.warning("workspace: other processes were not seen: {}", type(error).__name__)
+            elsewhere = set()
+        for entry in saved:
+            try:
+                tab = await asyncio.to_thread(self._restored, entry)
+            except Exception as error:
+                logger.warning("workspace: a tab was not restored: {}", type(error).__name__)
+                self._unrestored.append(entry)
+                continue
+            if tab is not None:
+                tab.readonly = not tab.fresh and tab.id in elsewhere
+                self.tabs[tab.id] = tab
+        self._keep_tabs()
+        took = time.monotonic() - started
+        logger.info(
+            "workspace: restored {} of {} tabs in {:.1f}s", len(self.tabs), len(saved), took
+        )
+
+    def _restored(self, entry: dict[str, Any]) -> Tab | None:
+        session_id, name = entry["id"], str(entry.get("title") or "")
+        cwd = history.folder(session_id)
+        if cwd:
+            title = history.title(session_id) or name or Path(cwd).name
+            tab = Tab(session_id, cwd, title, history.messages(session_id))
+        else:  # no transcript: a new tab that has not run yet, else a deleted session
+            cwd = str(entry.get("cwd") or "")
+            if not entry.get("fresh") or not Path(cwd).is_dir():
+                return None
+            tab = Tab(session_id, cwd, name or Path(cwd).name, fresh=True)
+        if waiting := str(entry.get("unsaved_title") or ""):
+            tab.title = tab.unsaved_title = waiting
+        tab.model = self.model_of(session_id)
+        return tab
 
     # models
 
@@ -223,6 +308,7 @@ class Hub:
             )
             tab.model = self.model_of(session_id)
             self.tabs[session_id] = tab
+            self._keep_tabs()
         if tab.connection is None:
             tab.readonly = session_id in await self.driver.elsewhere()
         await self._emit({"type": "tab", "tab": tab.full()})
@@ -235,6 +321,7 @@ class Hub:
         self._check_trust(path)
         tab = Tab(str(uuid.uuid4()), str(path.resolve()), path.resolve().name, fresh=True)
         self.tabs[tab.id] = tab
+        self._keep_tabs()
         await self._emit({"type": "tab", "tab": tab.full()})
         return tab
 
@@ -257,6 +344,7 @@ class Hub:
                 tab.unsaved_title = ""
         if tab:
             tab.title = title
+            self._keep_tabs()
             await self._changed(tab)
         return title
 
@@ -280,6 +368,7 @@ class Hub:
         self._choose(tab.id, tab.model)
         self.tabs[tab.id] = tab
         await self._connect(tab, resume=source.id, fork=True)
+        self._keep_tabs()
         await self._emit({"type": "tab", "tab": tab.full()})
         return tab
 
@@ -287,6 +376,7 @@ class Hub:
         tab = self.tab(tab_id)
         await self._disconnect(tab)
         del self.tabs[tab_id]
+        self._keep_tabs()
         await self._emit({"type": "closed", "id": tab_id})
 
     async def delete(self, session_id: str, trash: Path) -> None:
@@ -307,6 +397,8 @@ class Hub:
         if place is None and tab is None:
             raise HubError("No session has that id.")
         self.tabs.pop(session_id, None)
+        self._unrestored = [e for e in self._unrestored if e["id"] != session_id]
+        self._keep_tabs()
         await self._emit({"type": "closed", "id": session_id})
 
     async def shutdown(self) -> None:
@@ -505,6 +597,8 @@ class Hub:
             tab.busy, tab.draft, tab.fresh = False, "", False
             tab.failed = event["error"]
             await self._save_title(tab)
+            if tab.id in self.tabs:
+                self._keep_tabs()  # a new session has a transcript now
             tab.idle.set()
             await self._emit(
                 {

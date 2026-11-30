@@ -5,7 +5,15 @@ import { type Block, tidy } from './blocks'
 
 const PREFIX = 'jarvis.note.'
 
-export type Note = { id: string; title: string; blocks: Block[]; updated: number; rev: number }
+/** The session a note belongs to, with its title for when the session is not in sight.
+ * A note with none is a general note. */
+export type Session = { id: string; title: string }
+export type Note = { id: string; title: string; blocks: Block[]; updated: number; rev: number; session?: Session }
+
+function sessionOf(held: unknown): { session?: Session } {
+  const one = held as Partial<Session> | null | undefined
+  return typeof one?.id === 'string' && one.id ? { session: { id: one.id, title: String(one.title ?? '') } } : {}
+}
 
 /** What of the browser's local storage the notes need. */
 export type Area = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>
@@ -15,7 +23,7 @@ export function load(area: Area, id: string): Note | null {
   try {
     const held = JSON.parse(area.getItem(PREFIX + id) ?? 'null')
     if (!held || typeof held.title !== 'string' || !Array.isArray(held.blocks)) return null
-    return { id, title: held.title, blocks: tidy(held.blocks), updated: Number(held.updated) || 0, rev: Number(held.rev) || 0 }
+    return { id, title: held.title, blocks: tidy(held.blocks), updated: Number(held.updated) || 0, rev: Number(held.rev) || 0, ...sessionOf(held.session) }
   } catch {
     return null
   }

@@ -22,6 +22,12 @@ def words(text: str) -> list[str]:
     return re.findall(r"[a-z0-9']+", text.lower())
 
 
+def pronounced(text: str) -> str:
+    """The text as the voice is to say it. It reads "MR" and "MRs" as "Mister", so a merge
+    request is spelled out. Only in capitals: "Mr. Smith" stays."""
+    return re.sub(r"\bMR(?:['\u2019]?s)?\b", lambda m: "M R" if m[0] == "MR" else "M R's", text)
+
+
 @dataclass
 class Sound:
     """A stretch of the voice's audio."""
@@ -141,7 +147,7 @@ class Speech:
             self._playing, self.answering = True, reply
             self._line = text
             try:
-                await self._speak(text)
+                await self._speak(pronounced(text))
                 await asyncio.wait_for(self._started.wait(), START_SECONDS)
                 await asyncio.wait_for(self._ended.wait(), END_SECONDS)
             except TimeoutError:

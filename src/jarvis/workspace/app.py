@@ -93,6 +93,7 @@ def create(hub: Hub, agent: Orchestrator, *, token: str, port: int) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> Any:
+        await hub.restore()  # the tabs of the last run, before a browser asks for them
         yield
         await voice.stop()
         await agent.close()
@@ -182,6 +183,7 @@ def serve() -> None:
         trusted=terminal.trusted,
         own=settings.CONFIG_DIR / "workspace-sessions.json",
         models=settings.CONFIG_DIR / "workspace-models.json",
+        open_tabs=settings.CONFIG_DIR / "workspace-tabs.json",
     )
     model = os.environ.get("JARVIS_ORCHESTRATOR_MODEL") or MODEL
 

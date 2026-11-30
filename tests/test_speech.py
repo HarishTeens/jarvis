@@ -140,6 +140,19 @@ async def test_the_first_speech_of_a_turn_gives_its_start(clock):
     speech.close()
 
 
+async def test_a_merge_request_is_spelled_for_the_voice_and_not_called_mister():
+    assert speech_module.pronounced("2 MRs open; merge the MR.") == "2 M R's open; merge the M R."
+    assert speech_module.pronounced("The MR's tests, !42 (MR)") == "The M R's tests, !42 (M R)"
+    for left in ("Mr. Smith", "Mrs Smith", "MRI scan", "HMRC", "mrs"):
+        assert speech_module.pronounced(left) == left
+    speech, log = make()
+    speech.say("Two MRs are open.")
+    await settle()
+    assert log == [("say", "Two M R's are open.")]
+    assert speech._line == "Two MRs are open."  # an echo is matched with the words as written
+    speech.close()
+
+
 def test_only_engines_on_this_computer_are_used():
     cloud = {
         "JARVIS_STT": "deepgram",

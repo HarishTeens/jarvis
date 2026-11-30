@@ -2,6 +2,7 @@ import { lazy, StrictMode, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Chat } from './Chat'
 import { Notes } from './notes/Notes'
+import { SideNotes } from './notes/SideNotes'
 import { Scratch } from './Scratch'
 import { Sidebar } from './Sidebar'
 import { Tabs } from './Tabs'
@@ -24,7 +25,9 @@ function App() {
   const active = state.tabs.find(t => t.id === state.active)
   const [canvas, setCanvas] = useState(false)
   const [notes, setNotes] = useState(false) // the notepad, in place of a chat or the canvas
-  const [noted, setNoted] = useState(false) // once opened it stays, so unsaved text stays too
+  const [beside, setBeside] = useState(false) // the notes beside a chat: closed until asked for
+  // the present names of the sessions, for their notes
+  const titles = new Map([...(state.sessions ?? []), ...state.tabs].map(s => [s.id, s.title]))
   const showChat = () => {
     setCanvas(false)
     setNotes(false)
@@ -90,7 +93,6 @@ function App() {
             onClick={() => {
               setNotes(!notes)
               setCanvas(false)
-              setNoted(true)
             }}
           >
             Notes
@@ -102,9 +104,9 @@ function App() {
             {error} (click to dismiss)
           </p>
         ))}
-        {noted && (
-          <div className={notes ? 'notes-view' : 'notes-view hidden'}>
-            <Notes />
+        {notes && (
+          <div className="notes-view">
+            <Notes titles={titles} />
           </div>
         )}
         {canvas && (
@@ -130,7 +132,12 @@ function App() {
           </div>
         )}
         {canvas || notes ? null : active ? (
-          <Chat key={active.id} tab={active} send={send} />
+          <div className="work">
+            <div className="work-main">
+              <Chat key={active.id} tab={active} send={send} />
+            </div>
+            <SideNotes session={{ id: active.id, title: active.title }} open={beside} onToggle={setBeside} />
+          </div>
         ) : (
           <p className="empty">Open a session from the list, or start one with +.</p>
         )}

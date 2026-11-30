@@ -98,6 +98,8 @@ what waits on you are never dropped to save words. It says more only when you as
 - "Stop" interrupts the worker's turn. "Stop, do Y instead" interrupts, waits for the turn
   to end, then sends Y.
 - A Stop button on each tab works without the orchestrator.
+- The open tabs are kept in `workspace-tabs.json` and come back when the app starts, with no
+  worker. Closing or deleting a tab removes it; stopping the app does not.
 - Talking over the voice stops the speech only. It never stops a worker by itself.
 - After an interruption, the next message tells the worker to check the current state before
   it retries anything, since work can be partly done.
