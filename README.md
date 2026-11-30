@@ -65,7 +65,7 @@ The first start of `jarvis` copies `~/.config/voice-relay/` to `~/.config/jarvis
 
 The plugin links Claude Code sessions in your terminal to a voice window.
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first: the plugin runs its voice server with it. This repository is private, so Git on your computer needs access to it. Installing from GitHub takes the default branch; to run the code of another branch, use `claude --plugin-dir .` in its checkout. To install:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first: the plugin runs its voice server with it. Installing from GitHub takes the default branch; to run the code of another branch, use `claude --plugin-dir .` in its checkout. To install:
 
 ```
 claude plugin marketplace add HarishTeens/jarvis && claude plugin install jarvis@harishteens

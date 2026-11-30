@@ -4,7 +4,7 @@ Bug reports, ideas and pull requests are welcome.
 
 ## Report a bug or ask for a feature
 
-The repository is private, so this is for people with access. Open an [issue](https://github.com/HarishTeens/jarvis/issues/new/choose) and pick the form. For a bug, add your system, the Claude Code version and the last lines of `~/.config/jarvis/server.log`. Remove keys and private paths from the log first.
+Open an [issue](https://github.com/HarishTeens/jarvis/issues/new/choose) and pick the form. For a bug, add your system, the Claude Code version and the last lines of `~/.config/jarvis/server.log`. Remove keys and private paths from the log first.
 
 ## Set up
 
