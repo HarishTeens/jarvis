@@ -127,8 +127,7 @@ class Watcher(FrameProcessor):
                 await self._show("listening")
             elif isinstance(frame, BotStartedSpeakingFrame):
                 speech.voice_started()
-                self._timing.audio_started()
-                self._timing.mark("reply started")
+                self._timing.audio_started(speech.answering)
                 await self._show("speaking")
             elif isinstance(frame, BotStoppedSpeakingFrame):
                 speech.voice_stopped()
@@ -151,11 +150,18 @@ class Timing:
     def line_sent(self) -> None:
         self._asked = time.monotonic()
 
-    def audio_started(self) -> None:
+    def audio_started(self, answering: bool) -> None:
+        """Only audio that answers the operator is a reply: news of a session can come much
+        later, with no new speech before it."""
         asked, self._asked = self._asked, None
         if asked is not None:
             took = time.monotonic() - asked
-            logger.info("voice: audio started {:.2f}s after the voice engine got the line", took)
+            kind = "reply" if answering else "session update"
+            logger.info(
+                "voice: audio started {:.2f}s after the voice engine got the line ({})", took, kind
+            )
+        if answering:
+            self.mark("reply started")
 
     def mark(self, what: str) -> None:
         if self._ended is not None and what not in self._marked:

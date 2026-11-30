@@ -28,19 +28,20 @@ class Speech:
     ) -> None:
         self.epoch = 0  # grows when the operator talks over the voice
         self._speak, self._focus = speak, focus
-        self._queue: deque[tuple[str, str]] = deque()
+        self._queue: deque[tuple[str, str, bool]] = deque()
         self._quiet = asyncio.Event()  # the operator is not talking
         self._quiet.set()
         self._started, self._ended = asyncio.Event(), asyncio.Event()
         self._playing = False
+        self.answering = False  # the line that plays answers the operator
         self._said: deque[tuple[float, str]] = deque(maxlen=12)
         self._task: asyncio.Task[None] | None = None
 
-    def say(self, text: str, tab: str = "", epoch: int | None = None) -> bool:
+    def say(self, text: str, tab: str = "", epoch: int | None = None, reply: bool = False) -> bool:
         """Queues a line. A line of an answer the operator talked over is dropped."""
         if epoch is not None and epoch != self.epoch:
             return False
-        self._queue.append((text, tab))
+        self._queue.append((text, tab, reply))
         if self._task is None or self._task.done():
             self._task = asyncio.create_task(self._run())
         return True
@@ -77,7 +78,7 @@ class Speech:
             await self._quiet.wait()
             if not self._queue:
                 break
-            text, tab = self._queue.popleft()
+            text, tab, reply = self._queue.popleft()
             epoch = self.epoch
             if tab:
                 await self._focus(tab)
@@ -85,7 +86,7 @@ class Speech:
                 continue
             self._started.clear()
             self._ended.clear()
-            self._playing = True
+            self._playing, self.answering = True, reply
             self._said.append((time.monotonic(), text))
             try:
                 await self._speak(text)

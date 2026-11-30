@@ -26,6 +26,7 @@ from claude_agent_sdk import (
     create_sdk_mcp_server,
     tool,
 )
+from claude_agent_sdk.types import StreamEvent
 from loguru import logger
 
 from .. import settings, terminal
@@ -174,6 +175,7 @@ class Orchestrator:
         self._by_operator = False  # the turn that runs now answers the operator
         self._spoke = False
         self._asked = 0.0  # when the model was last asked
+        self._said_line = False  # in the turn that runs now
         self._worker: asyncio.Task[None] | None = None
         hub.listen(self.on_hub)
 
@@ -257,18 +259,24 @@ class Orchestrator:
             earlier = [line for line in self.log if line["id"] not in self._unheard]
             message, by_operator = self._next()
             self._by_operator, self._spoke = by_operator, False
+            self._said_line = False
             self._turn += by_operator
             self._epoch = self.voice.epoch if self.voice else None
             await self._set_busy(True)
             try:
                 if self._brain is None:
+                    started = time.monotonic()
                     self._brain = await self._make_brain(self)
+                    logger.info(
+                        "agent: Claude agent started in {:.1f}s", time.monotonic() - started
+                    )
                     if earlier:  # after a restart or a failure
                         message = f"<earlier>\n{recap(earlier)}\n</earlier>\n\n{message}"
                 self._asked = time.monotonic()
                 final = await self._brain.turn(message)
                 took = time.monotonic() - self._asked
-                logger.info("agent: Claude's turn took {:.1f}s", took)
+                kind = "reply" if by_operator else "session update"
+                logger.info("agent: Claude's turn took {:.1f}s ({})", took, kind)
                 if by_operator and not self._spoke:
                     # a small model sometimes answers in plain text instead of calling say
                     if final and final.strip():
@@ -580,20 +588,20 @@ class Orchestrator:
         self._spoke = True
         await self._note("status", text)
         if self.voice:
-            self.voice.say(text, epoch=self._epoch)
+            self.voice.say(text, epoch=self._epoch, reply=self._by_operator)
 
     async def say(self, text: str, tab: str = "") -> str:
         if tab and tab not in self.hub.tabs:
             raise HubError("tab: that session is not open. Call open_tab first.")
-        if not self._spoke and self._asked is not None:
+        if not self._said_line:
             took = time.monotonic() - self._asked
             logger.info("agent: Claude's first line was ready after {:.1f}s", took)
-        self._spoke = True
+        self._spoke = self._said_line = True
         if tab and self.voice is None:
             await self.hub.focus(tab)
         await self._note("agent", text)
         # with voice, the tab comes forward with the sound
-        if self.voice is not None and not self.voice.say(text, tab, self._epoch):
+        if self.voice is not None and not self.voice.say(text, tab, self._epoch, self._by_operator):
             return "The operator talked over you. Say nothing more about this; end your turn."
         return "Said."
 
@@ -774,19 +782,56 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
 def sdk_tools(orchestrator: Orchestrator) -> list[Any]:
     def build(name: str, description: str, schema: dict[str, Any]) -> Any:
         async def handler(args: dict[str, Any]) -> dict[str, Any]:
+            started, outcome = time.monotonic(), "failed"
             try:
                 result = await getattr(orchestrator, name)(**args)
                 if isinstance(result, str):
                     result = [{"type": "text", "text": result}]
+                outcome = "took"
                 return {"content": result}
             except Exception as error:  # the model must hear why a tool failed
                 if not isinstance(error, HubError):
                     logger.exception("workspace: tool {} failed", name)
                 return {"content": [{"type": "text", "text": str(error)}], "is_error": True}
+            finally:
+                logger.info("agent: tool {} {} {:.2f}s", name, outcome, time.monotonic() - started)
 
         return tool(name, description, schema)(handler)
 
     return [build(name, *spec) for name, spec in TOOLS.items()]
+
+
+class RequestTimes:
+    """Logs each request to Claude in a turn, from the events of its stream: the wait for
+    the response and what it held. Only names and times, no text."""
+
+    def __init__(self) -> None:
+        self._count = 0
+        self._since = self._began = time.monotonic()
+        self._blocks: list[str] = []
+        self._block: tuple[str, float] = ("", 0.0)
+
+    def see(self, event: dict[str, Any]) -> None:
+        now, kind = time.monotonic(), event.get("type")
+        if kind == "message_start":
+            self._count += 1
+            self._began, self._blocks = now, []
+        elif kind == "content_block_start":
+            block = event["content_block"]
+            self._block = (str(block.get("name") or block["type"]).split("__")[-1], now)
+        elif kind == "content_block_stop":
+            name, started = self._block
+            self._blocks.append(f"{name} {now - started:.1f}s")
+        elif kind == "message_stop":
+            # the wait counts from the question or the last response, tools included
+            logger.info(
+                "agent: request {}: response began after {:.1f}s and took {:.1f}s ({})",
+                self._count,
+                self._began - self._since,
+                now - self._began,
+                ", ".join(self._blocks) or "empty",
+            )
+            self._since = now
 
 
 class SdkBrain:
@@ -814,6 +859,7 @@ class SdkBrain:
                 permission_mode="default",
                 can_use_tool=refuse,
                 env={"ENABLE_TOOL_SEARCH": "false"},
+                include_partial_messages=True,  # for the time of each request
                 # its conversation is not a session of the operator's work
                 extra_args={"no-session-persistence": None},
             )
@@ -822,9 +868,12 @@ class SdkBrain:
         return cls(client)
 
     async def turn(self, message: str) -> str:
+        times = RequestTimes()
         await self._client.query(message)
         final = ""
         async for reply in self._client.receive_response():
+            if isinstance(reply, StreamEvent):
+                times.see(reply.event)
             if isinstance(reply, ResultMessage):
                 if reply.is_error:
                     raise RuntimeError(reply.result or reply.subtype)

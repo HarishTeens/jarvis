@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from loguru import logger
+
 from . import history
 from .driver import Connection, Driver, Event, Opening
 
@@ -218,7 +220,12 @@ class Hub:
         async with tab.lock:
             if tab.connection is None:
                 resume = None if tab.fresh else tab.id
-                if resume and tab.id in await self.driver.elsewhere():
+                started = time.monotonic()
+                elsewhere = await self.driver.elsewhere() if resume else set()
+                if resume:
+                    took = time.monotonic() - started
+                    logger.info("worker: check for another process took {:.2f}s", took)
+                if tab.id in elsewhere:
                     tab.readonly = True
                     await self._changed(tab)
                     raise HubError(
@@ -226,7 +233,13 @@ class Hub:
                         "continue in a copy."
                     )
                 self._check_trust(Path(tab.cwd))
+                started = time.monotonic()
                 await self._connect(tab, resume=resume)
+                logger.info(
+                    "worker: session {} in {:.2f}s",
+                    "resumed" if resume else "started",
+                    time.monotonic() - started,
+                )
             assert tab.connection is not None
             note, tab.interrupted = (AFTER_STOP if tab.interrupted else ""), False
             message = {
@@ -238,8 +251,10 @@ class Hub:
             was_busy = tab.busy
             tab.busy, tab.failed, tab.used = True, "", time.monotonic()
             tab.idle.clear()
+            started = time.monotonic()
             try:
                 await tab.connection.send(note + text)
+                logger.info("worker: message handed over in {:.2f}s", time.monotonic() - started)
             except Exception as error:
                 tab.busy, tab.interrupted = was_busy, bool(note)
                 if not was_busy:

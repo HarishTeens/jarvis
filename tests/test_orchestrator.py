@@ -203,12 +203,13 @@ def test_a_long_title_is_cut_for_speech():
 
 class FakeSpeech:
     def __init__(self):
-        self.epoch, self.lines = 0, []
+        self.epoch, self.lines, self.replies = 0, [], []
 
-    def say(self, text, tab="", epoch=None):
+    def say(self, text, tab="", epoch=None, reply=False):
         if epoch is not None and epoch != self.epoch:
             return False
         self.lines.append((text, tab))
+        self.replies.append(reply)
         return True
 
 
@@ -230,6 +231,19 @@ async def test_with_voice_the_speech_moves_the_tab_and_speaks_confirmations(tmp_
     await agent.drain()
     assert agent.voice.lines == [("Here.", tab.id)]  # a send is not announced
     assert agent.log[-1]["who"] == "status" and agent.log[-1]["text"].startswith("Sent to")
+
+
+async def test_news_of_a_session_is_not_timed_as_a_reply(tmp_path):
+    hub, driver, agent, brain, tab = await setup(tmp_path)
+    agent.voice = FakeSpeech()
+    brain.steps = [lambda: agent.say("On it.")]
+    await agent.hear("run the tests")
+    await agent.drain()
+    await hub.send(tab.id, "run the tests")
+    brain.steps = [lambda: agent.say("Tests passed.")]
+    await finish_with(driver, "All passed.")
+    await agent.drain()
+    assert agent.voice.replies == [True, False]
 
 
 async def test_lines_of_an_answer_the_operator_talked_over_are_dropped(tmp_path):
