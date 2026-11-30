@@ -1,6 +1,6 @@
 """CSV files for the scratchpad. The agent finds a file by its name and asks for it to be
-shown. The server reads it and draws the table: its cells never reach the agent, so a file
-cannot tell the agent what to do, and its data stays on this computer.
+shown. The server reads it and hands the table to the GUI: its cells never reach the agent,
+so a file cannot tell the agent what to do, and its data stays on this computer.
 
 Only .csv and .tsv files under a few folders are reached: Downloads, Desktop, Documents
 and the folders of the open sessions. Hidden files and folders are left out."""
@@ -8,15 +8,15 @@ and the folders of the open sessions. Hidden files and folders are left out."""
 from __future__ import annotations
 
 import csv
-import html
 import io
+import json
 import os
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
 from .hub import HubError
-from .scratch import CONTENT_CHARS
+from .scratch import TABLE_CHARS
 
 USUAL = ("Downloads", "Desktop", "Documents")
 KINDS = (".csv", ".tsv")
@@ -25,7 +25,7 @@ DEPTH = 6  # folders below a root
 LOOKED_AT = 50_000  # entries in one search, so a huge folder cannot hold it up
 FOUND = 20
 BYTES = 20_000_000
-ROWS = 500
+ROWS = 5000
 COLUMNS = 50
 CELL_CHARS = 300
 
@@ -95,7 +95,7 @@ def find(query: str, within: list[Path]) -> list[tuple[Path, float, int]]:
 @dataclass(frozen=True)
 class Table:
     name: str
-    html: str
+    content: str  # the columns and rows, as JSON
     rows: int  # under the header, in the file
     shown: int
     columns: int
@@ -103,7 +103,8 @@ class Table:
 
 
 def table(wanted: str, within: list[Path]) -> Table:
-    """A file as an HTML table, its first line as the header. Every cell is escaped."""
+    """A file as a table for the GUI, its first line as the header. The GUI draws each
+    cell as plain text."""
     try:
         path = Path(wanted).expanduser().resolve(strict=True)
     except (OSError, RuntimeError, ValueError):
@@ -145,7 +146,7 @@ def table(wanted: str, within: list[Path]) -> Table:
                 kept.append(line)
     except csv.Error:
         raise HubError("That file could not be read as CSV.") from None
-    return _draw(path.name, header, kept, count, width)
+    return _pack(path.name, header, kept, count, width)
 
 
 def _delimiter(text: str) -> str:
@@ -154,41 +155,32 @@ def _delimiter(text: str) -> str:
     return max(",;\t|", key=lambda sign: len(next(csv.reader([first], delimiter=sign), [])))
 
 
-def _draw(name: str, header: list[str], rows: list[list[str]], count: int, width: int) -> Table:
+def _pack(name: str, header: list[str], rows: list[list[str]], count: int, width: int) -> Table:
     columns = min(width, COLUMNS)
     cut = width > COLUMNS
 
-    def cells(line: list[str], tag: str) -> str:
+    def cells(line: list[str]) -> list[str]:
         nonlocal cut
-        drawn = []
+        kept = []
         for i in range(columns):
             value = line[i] if i < len(line) else ""
             if len(value) > CELL_CHARS:
                 value, cut = f"{value[:CELL_CHARS]}…", True
-            drawn.append(f"<{tag}>{html.escape(value)}</{tag}>")
-        return f"<tr>{''.join(drawn)}</tr>"
+            kept.append(value)
+        return kept
 
-    start = (
-        "<style>table{border-collapse:collapse;font-size:13px}th,td{border:1px solid #ccc;"
-        "padding:4px 8px;text-align:left;vertical-align:top;white-space:pre-wrap}"
-        "th{background:#eee;position:sticky;top:0}</style>"
-    )
-    head = f"<table><thead>{cells(header, 'th')}</thead><tbody>"
-    # as many rows as the scratchpad takes, with room left for the line that counts them
-    room = CONTENT_CHARS - len(start) - len(head) - 600
-    body: list[str] = []
-    for line in rows:
-        drawn = cells(line, "td")
-        if room < len(drawn):
-            break
-        room -= len(drawn)
-        body.append(drawn)
+    head = cells(header)
+    # as many rows as the scratchpad takes, with room left for what is around them
+    room = TABLE_CHARS - len(json.dumps(head)) - 200
     if room < 0:
         raise HubError("The first line of that file is too long to show.")
-    note = f"{count} rows, {width} columns."
-    if len(body) < count:
-        note = f"The first {len(body)} of {count} rows, {width} columns."
-    if cut:
-        note += f" At most {COLUMNS} columns and {CELL_CHARS} characters in a cell are shown."
-    page = f"{start}<p>{html.escape(note)}</p>{head}{''.join(body)}</tbody></table>"
-    return Table(name, page, count, len(body), width, cut)
+    body: list[list[str]] = []
+    for line in rows:
+        packed = cells(line)
+        size = len(json.dumps(packed)) + 2
+        if room < size:
+            break
+        room -= size
+        body.append(packed)
+    content = json.dumps({"columns": head, "rows": body, "total": count, "cut": cut})
+    return Table(name, content, count, len(body), width, cut)

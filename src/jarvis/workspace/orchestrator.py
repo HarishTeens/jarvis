@@ -34,7 +34,7 @@ from . import files, history
 from .board import SHEET, Boards
 from .hub import QUESTION, Hub, HubError
 from .notify import EVERY, LEVELS, Notify
-from .scratch import KINDS, Scratch
+from .scratch import KINDS, TABLE, Scratch
 from .speech import Speech
 
 MODEL = "haiku"
@@ -544,6 +544,8 @@ class Orchestrator:
         session_id: str = "",
         message_id: str = "",
     ) -> str:
+        if kind not in KINDS:  # a table comes only from show_file
+            raise HubError(f"kind: expected one of {', '.join(KINDS)}, got {kind!r}.")
         if session_id or message_id:
             if content or not (session_id and message_id):
                 raise HubError("To show a message give session_id and message_id, no content.")
@@ -580,7 +582,7 @@ class Orchestrator:
         self._operator_only()
         within = await asyncio.to_thread(self._file_roots)
         drawn = await asyncio.to_thread(files.table, path, within)
-        uid = await self.scratch.show("html", drawn.html, title=drawn.name, front=True)
+        uid = await self.scratch.show(TABLE, drawn.content, title=drawn.name, front=True)
         part = f", the first {drawn.shown} of them" if drawn.shown < drawn.rows else ""
         return (
             f"On the scratchpad as item {uid}: {drawn.rows} rows{part}, {drawn.columns} "

@@ -71,26 +71,51 @@ def test_a_path_outside_is_refused_however_it_is_written(home):
             files.table(path, within)
 
 
-def test_every_cell_is_escaped_and_other_separators_are_understood(home):
+def held(path):
+    drawn = files.table(path, files.roots())
+    return drawn, json.loads(drawn.content)
+
+
+def test_every_cell_stays_as_written_and_other_separators_are_understood(home):
     nasty = '<script>x()</script>,"<img src=//e.vil>",[a](http://e.vil)'
-    write(home / "Downloads" / "a.csv", "\ufeffname,html,link\n" + nasty + "\n\n")
-    drawn = files.table("~/Downloads/a.csv", files.roots())
-    assert "<script" not in drawn.html and "<img" not in drawn.html and "<a " not in drawn.html
-    assert "&lt;script&gt;" in drawn.html and "<th>name</th>" in drawn.html
-    assert (drawn.rows, drawn.shown, drawn.columns, drawn.cut) == (1, 1, 3, False)
+    write(home / "Downloads" / "a.csv", "\ufeffname,html,link\n" + nasty + "\n\nshort\n")
+    drawn, data = held("~/Downloads/a.csv")
+    assert data["columns"] == ["name", "html", "link"]  # the GUI draws these as text only
+    assert data["rows"][0][0] == "<script>x()</script>" and data["rows"][1] == ["short", "", ""]
+    assert (drawn.rows, drawn.shown, drawn.columns, drawn.cut) == (2, 2, 3, False)
     write(home / "Downloads" / "b.csv", 'x;y;"z, with comma"\n1;"two\nlines";3\n')
-    assert files.table("~/Downloads/b.csv", files.roots()).columns == 3
+    assert held("~/Downloads/b.csv")[1]["rows"] == [["1", "two\nlines", "3"]]
     write(home / "Downloads" / "c.csv", "p\tq\n1\t2\n", "utf-16")
-    assert files.table("~/Downloads/c.csv", files.roots()).columns == 2
+    assert held("~/Downloads/c.csv")[0].columns == 2
 
 
 def test_a_large_file_is_cut_to_what_the_scratchpad_takes_and_says_so(home):
-    rows = "".join(f"{i},{'v' * 400}\n" for i in range(2000))
-    write(home / "Downloads" / "big.csv", "id,text\n" + rows)
-    drawn = files.table("~/Downloads/big.csv", files.roots())
-    assert drawn.rows == 2000 and 0 < drawn.shown < 500 and drawn.cut
-    assert len(drawn.html) <= files.CONTENT_CHARS
-    assert f"The first {drawn.shown} of 2000 rows" in drawn.html
+    write(home / "Downloads" / "many.csv", "id\n" + "".join(f"{i}\n" for i in range(6000)))
+    drawn, data = held("~/Downloads/many.csv")
+    assert (drawn.rows, drawn.shown, data["total"], drawn.cut) == (6000, files.ROWS, 6000, False)
+    wide = ",".join(f"c{i}" for i in range(80))
+    long = "".join(f"{i},{'v' * 900}\n" for i in range(4000))
+    write(home / "Downloads" / "big.csv", f"{wide}\n{long}")
+    drawn, data = held("~/Downloads/big.csv")
+    assert drawn.rows == 4000 and 0 < drawn.shown < 4000 and data["cut"]
+    assert len(data["columns"]) == files.COLUMNS and len(drawn.content) <= files.TABLE_CHARS
+
+
+async def test_only_a_few_tables_are_kept_and_the_agent_cannot_make_one(home, tmp_path):
+    _hub, _driver, agent, brain, _tab = await setup(tmp_path)
+    write(home / "Downloads" / "a.csv", "a\n1\n")
+    await agent.scratch.show("markdown", "keep me", title="Note")
+
+    async def act():
+        for _ in range(8):
+            await agent.show_file("~/Downloads/a.csv")
+        await agent.show("table", '{"columns":["x"],"rows":[]}')
+
+    brain.steps = [act]
+    await agent.hear("show it again and again")
+    await agent.drain()
+    kinds = [item["versions"][-1]["kind"] for item in agent.scratch.items]
+    assert kinds == ["markdown"] + ["table"] * 5 and "kind: expected" in brain.refused[0]
 
 
 def test_what_is_not_a_table_is_refused(home, monkeypatch):

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { DataTable } from './table/DataTable'
 import type { ScratchItem } from './types'
 
 // nothing in the frame may load or run: no script, no network, no form
@@ -88,6 +89,8 @@ export function Scratch({ items, current, onSelect }: Props) {
             {shown.content}
           </Markdown>
         </div>
+      ) : shown.kind === 'table' ? (
+        <DataTable key={item.id} title={shown.title} content={shown.content} />
       ) : shown.kind === 'mermaid' ? (
         <Mermaid key={`${item.id}-${index}`} title={shown.title} source={shown.content} />
       ) : (

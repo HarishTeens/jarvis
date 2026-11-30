@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { Linked } from './Linked'
 import { alerts, SNOOZE_MS, untold, when } from './times'
 import { shelf, useNow, useTodos } from './useTodos'
 
@@ -31,7 +32,7 @@ export function Alerts({ titles }: Props) {
       {due.map(todo => (
         <div key={todo.id} className="alert">
           <div>
-            <strong>⏰ {todo.text || 'Reminder'}</strong>
+            <strong>⏰ <Linked text={todo.text || 'Reminder'} /></strong>
             <small>
               {name(todo.session.id, todo.session.title)} · {when(todo.due!, now)}
             </small>

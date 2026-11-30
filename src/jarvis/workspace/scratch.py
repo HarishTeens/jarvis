@@ -15,6 +15,9 @@ from .hub import Hub, HubError
 
 KINDS = ("markdown", "mermaid", "html", "svg")
 CONTENT_CHARS = 100_000
+TABLE = "table"  # a CSV file, which only the server makes: it is not a kind the agent can ask for
+TABLE_CHARS = 600_000
+KEPT_TABLES = 5  # they are large, and all items go to the browser together
 KEPT_ITEMS = 30  # the ones changed longest ago go first
 KEPT_VERSIONS = 10  # of each item
 
@@ -29,12 +32,13 @@ class Scratch:
         self, kind: str, content: str, *, title: str = "", item: str = "", front: bool = False
     ) -> str:
         """Adds an item, or gives an item new content. With front, the GUI opens it."""
-        if kind not in KINDS:
+        if kind not in KINDS and kind != TABLE:
             raise HubError(f"kind: expected one of {', '.join(KINDS)}, got {kind!r}.")
         if not content.strip():
             raise HubError("content: expected something to show.")
-        if len(content) > CONTENT_CHARS:
-            raise HubError(f"content: expected at most {CONTENT_CHARS} characters.")
+        limit = TABLE_CHARS if kind == TABLE else CONTENT_CHARS
+        if len(content) > limit:
+            raise HubError(f"content: expected at most {limit} characters.")
         if item:
             found = next((each for each in self.items if each["id"] == item), None)
             if found is None:
@@ -50,6 +54,9 @@ class Scratch:
         del found["versions"][:-KEPT_VERSIONS]
         self.items.append(found)
         del self.items[:-KEPT_ITEMS]
+        tables = [i for i in self.items if i["versions"][-1]["kind"] == TABLE]
+        for old in tables[:-KEPT_TABLES]:
+            self.items.remove(old)
         self._save()
         await self._hub.broadcast(
             {"type": "scratch", "items": self.items, "current": found["id"], "show": front}

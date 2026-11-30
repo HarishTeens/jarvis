@@ -1,5 +1,7 @@
 import { type KeyboardEvent, useState } from 'react'
 import type { Session } from '../notes/store'
+import { Linked } from './Linked'
+import { hasLink } from './links'
 import type { Todo } from './store'
 import { field, overdue, quick, when } from './times'
 import { askToNotify, shelf, useNow, useTodos } from './useTodos'
@@ -26,6 +28,7 @@ export function TodoList({ session }: { session: Session }) {
   const [text, setText] = useState('')
   const [timing, setTiming] = useState('') // the to-do whose reminder is being set
   const [showDone, setShowDone] = useState(false)
+  const [editing, setEditing] = useState('') // the to-do whose text is being written
   const mine = todos.filter(t => t.session.id === session.id)
   const open = mine.filter(t => !t.done)
   const done = mine.filter(t => t.done).sort((a, b) => b.done! - a.done!)
@@ -39,20 +42,48 @@ export function TodoList({ session }: { session: Session }) {
         onChange={event => shelf.update(todo.id, { done: event.target.checked ? Date.now() : undefined })}
       />
       <div className="todo-body">
+        {editing !== todo.id && hasLink(todo.text) ? (
+          // a text field cannot hold a link: until it is edited, the text is shown instead
+          <div
+            className="todo-text todo-linked"
+            tabIndex={0}
+            title="Click the text to edit it, or a link to open it"
+            onFocus={event => event.target === event.currentTarget && setEditing(todo.id)}
+            onClick={() => {
+              if (!String(getSelection())) setEditing(todo.id) // text being copied stays
+            }}
+          >
+            <Linked text={todo.text} />
+          </div>
+        ) : (
         <textarea
-          ref={grow}
+          ref={field => {
+            grow(field)
+            if (field && editing === todo.id && document.activeElement !== field) {
+              field.focus()
+              field.setSelectionRange(field.value.length, field.value.length)
+            }
+          }}
           rows={todo.text.split('\n').length}
           className="todo-text"
           aria-label="To-do"
           value={todo.text}
+          onFocus={event => {
+            if (editing === todo.id) return
+            setEditing(todo.id) // it stays a field while a link is typed
+            const end = event.target.value.length
+            if (event.target.selectionStart === end) event.target.setSelectionRange(end, end)
+          }}
           onChange={event => shelf.update(todo.id, { text: event.target.value })}
           onBlur={() => {
+            setEditing(now => (now === todo.id ? '' : now))
             if (!todo.text.trim()) shelf.remove(todo.id) // an emptied line goes
           }}
           onKeyDown={event => {
             if (ends(event)) event.currentTarget.blur()
           }}
         />
+        )}
         {todo.due !== undefined && (
           <small className={overdue(todo, now) ? 'due late' : 'due'}>⏰ {when(todo.due, now)}</small>
         )}

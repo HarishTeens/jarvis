@@ -60,7 +60,7 @@ export type CanvasEvent =
   | { type: 'canvas_library'; items: unknown[] }
   | { type: 'canvas_library_picture'; request_id: string; board: string; icons: { number: number; elements: CanvasElement[] }[] }
 
-export type ScratchVersion = { kind: 'markdown' | 'mermaid' | 'html' | 'svg'; content: string; title: string; at: number }
+export type ScratchVersion = { kind: 'markdown' | 'mermaid' | 'html' | 'svg' | 'table'; content: string; title: string; at: number }
 
 export type ScratchItem = { id: string; versions: ScratchVersion[] }
 

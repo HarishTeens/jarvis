@@ -124,3 +124,6 @@ textarea { flex: 1; resize: vertical; min-height: 44px; }
 .resizer::after { content: ''; position: absolute; top: 0; bottom: 0; left: -4px; right: -4px; }
 .resizer:hover, .resizer.dragged, .resizer:focus-visible { background: var(--accent); box-shadow: 0 0 0 1px var(--accent); outline: none; }
 header { gap: 12px; } header span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.todos .todo-linked { white-space: pre-wrap; cursor: text; outline: none; }
+.todo-linked a, .alert a { color: var(--accent); text-decoration: underline; cursor: pointer; }
+.todo.done .todo-linked a { opacity: 0.7; }
