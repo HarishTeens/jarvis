@@ -32,7 +32,7 @@ function setup(on: any, replies: Reply[], env: Record<string, string> = {}) {
     const reply = (status: number, text = '') => ({ value: { status, ok: status < 300, headers: {}, text } })
     if (path !== '/claude/next') calls.push(`${path} ${e.init?.headers?.['x-claude-session'] ?? ''}`.trim())
     if (path === '/claude/health') {
-      return state.up ? reply(200, JSON.stringify({ service: 'voice-relay', problems: [] })) : reply(502)
+      return state.up ? reply(200, JSON.stringify({ service: 'jarvis', problems: [] })) : reply(502)
     }
     if (path === '/claude/link') {
       const body = JSON.parse(e.init.body)
@@ -50,10 +50,10 @@ function setup(on: any, replies: Reply[], env: Record<string, string> = {}) {
 }
 
 function command(args: string) {
-  return { command: 'voice-relay', args, origin: { kind: 'composer' as const }, presentation: { isFullscreen: false, columns: 80 } }
+  return { command: 'jarvis', args, origin: { kind: 'composer' as const }, presentation: { isFullscreen: false, columns: 80 } }
 }
 
-test('/voice-relay starts the server, links the session by folder and submits a voice task', { options: { port: 7999 } }, async ($, on) => {
+test('/jarvis starts the server, links the session by folder and submits a voice task', { options: { port: 7999 } }, async ($, on) => {
   const clock = mock.clock(on)
   const task = { status: 200, text: JSON.stringify({ kind: 'task', text: 'The operator says: "run the lint"' }) }
   const run = setup(on, [task])
@@ -64,8 +64,8 @@ test('/voice-relay starts the server, links the session by folder and submits a 
   await clock.settle()
 
   expect(run.started).toHaveLength(1)
-  expect(run.started[0]?.argv.slice(-2)).toEqual(['voice-relay', 'start'])
-  expect(run.started[0]?.env).toEqual({ VOICE_RELAY_PORT: '7999' })
+  expect(run.started[0]?.argv.slice(-2)).toEqual(['jarvis', 'start'])
+  expect(run.started[0]?.env).toEqual({ JARVIS_PORT: '7999' })
   expect(run.linked).toEqual(['shop /work/shop'])
   expect(run.opened).toEqual(['client'])
   expect(run.submitted).toEqual([{ text: 'The operator says: "run the lint"', asUser: true }])
@@ -73,7 +73,7 @@ test('/voice-relay starts the server, links the session by folder and submits a 
   await clock.settle()
 })
 
-test('/voice-relay links again after the server forgot the session', { options: { port: 7999 } }, async ($, on) => {
+test('/jarvis links again after the server forgot the session', { options: { port: 7999 } }, async ($, on) => {
   const clock = mock.clock(on)
   const run = setup(on, [{ status: 409, text: '' }])
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work/shop' })
@@ -85,7 +85,7 @@ test('/voice-relay links again after the server forgot the session', { options: 
   await clock.settle()
 })
 
-test('after /clear the link ends, and /voice-relay links the new session id', { options: { port: 7999 } }, async ($, on) => {
+test('after /clear the link ends, and /jarvis links the new session id', { options: { port: 7999 } }, async ($, on) => {
   const clock = mock.clock(on)
   const run = setup(on, [])
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work/shop' })
@@ -106,9 +106,9 @@ test('after /clear the link ends, and /voice-relay links the new session id', { 
   await clock.settle()
 })
 
-test('a session started with VOICE_RELAY_LINK=1 links with no command', { options: { port: 7999 } }, async ($, on) => {
+test('a session started with JARVIS_LINK=1 links with no command', { options: { port: 7999 } }, async ($, on) => {
   const clock = mock.clock(on)
-  const run = setup(on, [], { VOICE_RELAY_LINK: '1' })
+  const run = setup(on, [], { JARVIS_LINK: '1' })
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work/shop' })
   await clock.advance(2000)
   await clock.settle()

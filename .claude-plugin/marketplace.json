@@ -1,14 +1,14 @@
 {
-  "name": "softcery",
+  "name": "harishteens",
   "owner": {
-    "name": "Softcery"
+    "name": "HarishTeens"
   },
   "plugins": [
     {
-      "name": "voice-relay",
+      "name": "jarvis",
       "source": "./",
-      "description": "Talk to Claude Code by voice."
+      "description": "Jarvis: talk to Claude Code by voice."
     }
   ],
-  "description": "Claude Code plugins by Softcery."
+  "description": "Claude Code plugins by HarishTeens."
 }

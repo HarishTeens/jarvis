@@ -14,13 +14,13 @@ from dotenv import dotenv_values, set_key, unset_key
 
 from . import engines
 
-CONFIG_DIR = Path(os.environ.get("VOICE_RELAY_HOME", Path.home() / ".config" / "voice-relay"))
+CONFIG_DIR = Path(os.environ.get("JARVIS_HOME", Path.home() / ".config" / "jarvis"))
 CONFIG_FILE = CONFIG_DIR / ".env"
 TOKEN_FILE = CONFIG_DIR / "token"  # the mod reads it too
 PROMPTS = Path(__file__).parent / "prompts"
 PROMPT_FILE = CONFIG_DIR / "prompt.md"
 RULES_FILE = CONFIG_DIR / "rules.md"
-BASED_ON = "<!-- voice-relay: a copy of the built-in prompt {digest} -->\n"
+BASED_ON = "<!-- jarvis: a copy of the built-in prompt {digest} -->\n"
 ENCODING = "utf-8"
 HOST = "127.0.0.1"  # the server never listens beyond this computer
 TOKEN_BYTES = 16
@@ -69,25 +69,25 @@ KEYS = {
     "groq": "GROQ_API_KEY",
 }
 FIELDS = (
-    "VOICE_RELAY_STT",
-    "VOICE_RELAY_STT_MODEL",
-    "VOICE_RELAY_STT_LANGUAGE",
-    "VOICE_RELAY_STT_URL",
-    "VOICE_RELAY_LLM",
-    "VOICE_RELAY_LLM_MODEL",
-    "VOICE_RELAY_LLM_URL",
-    "VOICE_RELAY_LLM_BODY",
-    "VOICE_RELAY_TTS",
-    "VOICE_RELAY_TTS_MODEL",
-    "VOICE_RELAY_TTS_VOICE",
-    "VOICE_RELAY_TTS_URL",
-    "VOICE_RELAY_TTS_SPEED",
-    "VOICE_RELAY_PROJECTS",
-    "VOICE_RELAY_TERMINAL",
-    "VOICE_RELAY_NARRATION_SECONDS",
+    "JARVIS_STT",
+    "JARVIS_STT_MODEL",
+    "JARVIS_STT_LANGUAGE",
+    "JARVIS_STT_URL",
+    "JARVIS_LLM",
+    "JARVIS_LLM_MODEL",
+    "JARVIS_LLM_URL",
+    "JARVIS_LLM_BODY",
+    "JARVIS_TTS",
+    "JARVIS_TTS_MODEL",
+    "JARVIS_TTS_VOICE",
+    "JARVIS_TTS_URL",
+    "JARVIS_TTS_SPEED",
+    "JARVIS_PROJECTS",
+    "JARVIS_TERMINAL",
+    "JARVIS_NARRATION_SECONDS",
 )
-SECRETS = (*KEYS.values(), "VOICE_RELAY_STT_KEY", "VOICE_RELAY_LLM_KEY", "VOICE_RELAY_TTS_KEY")
-SERVERS = (SERVER, *APPS)  # their key comes from VOICE_RELAY_<STAGE>_KEY
+SECRETS = (*KEYS.values(), "JARVIS_STT_KEY", "JARVIS_LLM_KEY", "JARVIS_TTS_KEY")
+SERVERS = (SERVER, *APPS)  # their key comes from JARVIS_<STAGE>_KEY
 TEXTS = ("rules", "prompt")  # Markdown files, not .env values
 
 
@@ -134,8 +134,8 @@ def load(env: Mapping[str, str] | None = None) -> Settings:
         tts=_service(env, "TTS", TTS),
         prompt=prompt(),
         greeting=(PROMPTS / "greeting.md").read_text(encoding=ENCODING),
-        narration_seconds=_number(env, "VOICE_RELAY_NARRATION_SECONDS", 30.0, 10.0, 300.0),
-        speed=_number(env, "VOICE_RELAY_TTS_SPEED", 1.0, 0.7, 1.2),  # the range of each provider
+        narration_seconds=_number(env, "JARVIS_NARRATION_SECONDS", 30.0, 10.0, 300.0),
+        speed=_number(env, "JARVIS_TTS_SPEED", 1.0, 0.7, 1.2),  # the range of each provider
     )
 
 
@@ -148,7 +148,7 @@ def problems(env: Mapping[str, str] | None = None) -> list[str]:
         return [str(error)]
     found: list[str] = []
     for stage, service in (("STT", settings.stt), ("LLM", settings.llm), ("TTS", settings.tts)):
-        name = f"VOICE_RELAY_{stage}"
+        name = f"JARVIS_{stage}"
         if service.provider in KEYS and not service.key:
             found.append(f"{KEYS[service.provider]}: expected an API key for {service.provider}")
         engine = service.provider in engines.ENGINES
@@ -195,7 +195,7 @@ def version() -> str:
 
 
 def port() -> int:
-    return _number(environment(), "VOICE_RELAY_PORT", 7860, 1024, 65535)
+    return _number(environment(), "JARVIS_PORT", 7860, 1024, 65535)
 
 
 def prompt() -> str:
@@ -249,8 +249,8 @@ def _text(env: Mapping[str, str], name: str) -> str:
 
 
 def _service(env: Mapping[str, str], stage: str, options: tuple[str, ...]) -> Service:
-    """Reads one stage the same way for STT, LLM and TTS: VOICE_RELAY_<STAGE>_*."""
-    name = f"VOICE_RELAY_{stage}"
+    """Reads one stage the same way for STT, LLM and TTS: JARVIS_<STAGE>_*."""
+    name = f"JARVIS_{stage}"
     provider = _choice(env, name, options)
     return Service(
         provider=provider,
@@ -290,17 +290,13 @@ def _number[N: (int, float)](env: Mapping[str, str], name: str, default: N, low:
 
 
 def _body(env: Mapping[str, str]) -> str:
-    text = _text(env, "VOICE_RELAY_LLM_BODY")
+    text = _text(env, "JARVIS_LLM_BODY")
     if not text:
         return ""
     try:
         body = json.loads(text)
     except json.JSONDecodeError:
-        raise SettingsError(
-            "VOICE_RELAY_LLM_BODY: expected a JSON object, got invalid JSON"
-        ) from None
+        raise SettingsError("JARVIS_LLM_BODY: expected a JSON object, got invalid JSON") from None
     if not isinstance(body, dict):
-        raise SettingsError(
-            f"VOICE_RELAY_LLM_BODY: expected a JSON object, got {type(body).__name__}"
-        )
+        raise SettingsError(f"JARVIS_LLM_BODY: expected a JSON object, got {type(body).__name__}")
     return text

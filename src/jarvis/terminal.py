@@ -1,5 +1,5 @@
 """A new terminal running Claude Code in a project folder found by its spoken name.
-VOICE_RELAY_LINK tells the mod in it to link."""
+JARVIS_LINK tells the mod in it to link."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from pathlib import Path
 from .sessions import key
 from .settings import CONFIG_DIR
 
-LINK = "VOICE_RELAY_LINK"
+LINK = "JARVIS_LINK"
 LISTED = 20
 LINUX_TERMINALS = (
     ("x-terminal-emulator", "-e"), ("gnome-terminal", "--"), ("konsole", "-e"),
@@ -58,7 +58,7 @@ def open_claude(folder: Path, *, resume: bool = False, terminal: str = "") -> No
             subprocess.Popen([*shlex.split(terminal), "sh", "-c", command])
         except (OSError, ValueError) as error:
             kind = type(error).__name__
-            raise OSError(f"VOICE_RELAY_TERMINAL: expected a command, got {kind}") from None
+            raise OSError(f"JARVIS_TERMINAL: expected a command, got {kind}") from None
         return
     if sys.platform == "darwin":
         script = CONFIG_DIR / f"open-{uuid.uuid4().hex[:8]}.command"

@@ -90,7 +90,7 @@ def serve() -> None:
     web.mount(app, token=token)
     desktop.lifespan(app, port=port, active=BRIDGE.active)
     for problem in settings.problems():
-        logger.warning("voice-relay: {}", problem)
+        logger.warning("jarvis: {}", problem)
     sys.modules["__main__"].bot = bot  # type: ignore[attr-defined]  # the runner looks there
     sys.argv = [sys.argv[0], "-t", "webrtc", "--host", settings.HOST, "--port", str(port)]
     main()

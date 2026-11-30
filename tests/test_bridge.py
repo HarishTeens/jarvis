@@ -8,11 +8,11 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from voice_relay import bridge as bridge_module
-from voice_relay import routes, sessions, terminal
-from voice_relay.bridge import QUOTE, STOPPED, Bridge
-from voice_relay.processors import Microphone
-from voice_relay.sessions import ABORT, CONTEXT, TASK
+from jarvis import bridge as bridge_module
+from jarvis import routes, sessions, terminal
+from jarvis.bridge import QUOTE, STOPPED, Bridge
+from jarvis.processors import Microphone
+from jarvis.sessions import ABORT, CONTEXT, TASK
 
 TOKEN = "secret"
 BASE = "http://127.0.0.1:7860"
@@ -72,14 +72,14 @@ async def test_a_task_goes_to_the_only_session_without_a_name() -> None:
 
 
 async def test_with_two_sessions_a_task_needs_a_name_and_reaches_that_session_only() -> None:
-    bridge, _ = await voiced("shop", "voice-relay")
+    bridge, _ = await voiced("shop", "jarvis")
     unnamed, unknown = Call(text="run the tests"), Call(text="run the tests", session="billing")
     await bridge._send_task(unnamed)  # type: ignore[arg-type]
     await bridge._send_task(unknown)  # type: ignore[arg-type]
-    assert "shop, voice-relay" in unnamed.result and "billing" in unknown.result
+    assert "shop, jarvis" in unnamed.result and "billing" in unknown.result
 
-    await bridge._send_task(Call(text="run the tests", session="Voice Relay"))  # type: ignore[arg-type]
-    assert (await bridge.sessions["voice-relay"].next(1))["kind"] == TASK  # type: ignore[index]
+    await bridge._send_task(Call(text="run the tests", session="Jarvis"))  # type: ignore[arg-type]
+    assert (await bridge.sessions["jarvis"].next(1))["kind"] == TASK  # type: ignore[index]
     assert (await bridge.sessions["shop"].next(0.01)) is None
 
 
@@ -129,7 +129,7 @@ async def test_progress_waits_for_the_reply_to_an_answer(monkeypatch: pytest.Mon
 async def test_open_session_opens_the_spoken_folder_and_its_link_gets_the_task(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    for name in ("shop", "voice-relay", "voice-notes"):
+    for name in ("shop", "voice-jarvis", "voice-notes"):
         (tmp_path / name).mkdir()
     opened: list[tuple[Path, bool]] = []
     monkeypatch.setattr(
@@ -140,11 +140,11 @@ async def test_open_session_opens_the_spoken_folder_and_its_link_gets_the_task(
 
     several = Call(folder="voice")
     await bridge._open_session(several)  # type: ignore[arg-type]
-    assert "voice-notes, voice-relay" in several.result
-    await bridge._open_session(Call(folder="Voice Relay", task="run the tests", resume=True))  # type: ignore[arg-type]
-    assert opened == [((tmp_path / "voice-relay").resolve(), True)]
+    assert "voice-jarvis, voice-notes" in several.result
+    await bridge._open_session(Call(folder="Voice Jarvis", task="run the tests", resume=True))  # type: ignore[arg-type]
+    assert opened == [((tmp_path / "voice-jarvis").resolve(), True)]
 
-    await bridge.link("new", "voice-relay", str(tmp_path / "voice-relay"))
+    await bridge.link("new", "voice-jarvis", str(tmp_path / "voice-jarvis"))
     assert (await bridge.sessions["new"].next(1)) == {"kind": CONTEXT, "text": ""}
     assert (await bridge.sessions["new"].next(1)) == {
         "kind": TASK,

@@ -1,8 +1,8 @@
 import pytest
 
+from jarvis.workspace.board import Boards, slug
+from jarvis.workspace.hub import HubError
 from test_workspace import make
-from voice_relay.workspace.board import Boards, slug
-from voice_relay.workspace.hub import HubError
 
 
 def element(uid, version=1, **fields):

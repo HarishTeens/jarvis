@@ -243,7 +243,7 @@ def _compatible(service: Service, common: dict[str, Any]) -> LLMService[Any]:
 
     url = service.url or (GROQ_URL if service.provider == "groq" else "")
     if not url:
-        raise ValueError("VOICE_RELAY_LLM_URL: expected the base url of the llm server, got none")
+        raise ValueError("JARVIS_LLM_URL: expected the base url of the llm server, got none")
     key = service.key or "none"
     settings = OpenAILLMService.Settings(**_given(common), extra=_body(service.body))
     return Compatible(api_key=key, base_url=url, settings=settings)

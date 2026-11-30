@@ -29,8 +29,8 @@ QUIET_PEAK = 300  # of 32767: a take that never gets louder holds no speech
 DROPOUT_SECONDS = 0.2  # a live microphone is never exactly silent for this long
 LINES = (
     "What was I working on yesterday?",
-    "Delete the other voice relay session.",
-    "Open a new session in the voice relay project.",
+    "Delete the other Jarvis session.",
+    "Open a new session in the Jarvis project.",
     "Ask Claude Code to run the tests, but do not fix anything.",
     "Stop, and check the git status instead.",
     "Switch to auto mode for all new sessions and when I resume one.",
@@ -52,7 +52,7 @@ LINES = (
 # the short run: commands and R sounds, as indexes of LINES so that takes keep their numbers
 QUICK = (1, 5, 8, 9, 12, 15, 16, 18)
 VOCABULARY = (
-    "Commands to a voice agent about coding with Claude Code: voice relay, session, canvas, "
+    "Commands to a voice agent about coding with Claude Code: Jarvis, session, canvas, "
     "Whisper, Kokoro, orchestrator, git, branch, staging, commit, pull request, auto mode."
 )
 MLX_TURBO = "mlx-community/whisper-large-v3-turbo"
@@ -64,7 +64,7 @@ Transcribe = Callable[[np.ndarray], str]  # sound at RATE, floats from -1 to 1
 class Option:
     name: str
     load: Callable[[], Transcribe]
-    # the voice-relay settings that select it; None when the app cannot use it yet
+    # the Jarvis settings that select it; None when the app cannot use it yet
     settings: dict[str, str] | None = None
 
 
@@ -207,9 +207,9 @@ def options() -> list[Option]:
     found = []
     for model in ("small", "large-v3-turbo"):
         settings = {
-            "VOICE_RELAY_STT": "whisper",
-            "VOICE_RELAY_STT_MODEL": model,
-            "VOICE_RELAY_STT_LANGUAGE": "en",
+            "JARVIS_STT": "whisper",
+            "JARVIS_STT_MODEL": model,
+            "JARVIS_STT_LANGUAGE": "en",
         }
         found.append(Option(model, _faster(model, None), settings))
         found.append(Option(f"{model} + vocabulary", _faster(model, VOCABULARY)))

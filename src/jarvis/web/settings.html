@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>voice-relay settings</title>
+<title>Jarvis settings</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27%234f46e5%27 stroke-width=%272.4%27 stroke-linecap=%27round%27%3E%3Cpath d=%27M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4%27/%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@awesome.me/webawesome@3.14.0/dist-cdn/styles/webawesome.css">
 <script type="module" src="https://cdn.jsdelivr.net/npm/@awesome.me/webawesome@3.14.0/dist-cdn/webawesome.loader.js"></script>
@@ -112,7 +112,7 @@ wa-details::part(content) { display: grid; gap: var(--wa-space-l); }
 <header class="top">
   <div class="brand">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></svg>
-    voice-relay <small>Settings</small>
+    Jarvis <small>Settings</small>
   </div>
   <div class="spacer"></div>
   <wa-badge id="status" variant="neutral" appearance="filled" pill>Loading</wa-badge>
@@ -131,15 +131,15 @@ wa-details::part(content) { display: grid; gap: var(--wa-space-l); }
     <header class="head"><div><h2 id="stt-title">Speech recognition</h2><p>Turns your speech into text.</p></div><wa-button size="s" appearance="outlined" data-test="stt">Test</wa-button></header>
     <div class="verdict" id="verdict-stt"></div>
     <wa-radio-group id="stt-where" label="Runs on" orientation="horizontal" size="s"><wa-radio appearance="button" value="api">API</wa-radio><wa-radio appearance="button" value="local">This computer</wa-radio><wa-radio appearance="button" value="server">Your server</wa-radio></wa-radio-group>
-    <wa-select id="VOICE_RELAY_STT" label="Provider"></wa-select>
+    <wa-select id="JARVIS_STT" label="Provider"></wa-select>
     <div class="facts" id="stt-facts"></div>
     <div class="grid2 hidden" id="stt-server">
-      <wa-input id="VOICE_RELAY_STT_URL" label="Server URL" placeholder="http://gpu-box:8000/v1" inputmode="url" autocomplete="off" class="code"></wa-input>
-      <wa-input id="VOICE_RELAY_STT_KEY" type="password" password-toggle label="Server key" placeholder="Only if the server needs one" autocomplete="off"></wa-input>
+      <wa-input id="JARVIS_STT_URL" label="Server URL" placeholder="http://gpu-box:8000/v1" inputmode="url" autocomplete="off" class="code"></wa-input>
+      <wa-input id="JARVIS_STT_KEY" type="password" password-toggle label="Server key" placeholder="Only if the server needs one" autocomplete="off"></wa-input>
     </div>
     <div class="grid2">
-      <wa-select id="VOICE_RELAY_STT_LANGUAGE" label="Language" hint="Auto-detection needs a provider that supports it."></wa-select>
-      <wa-input id="VOICE_RELAY_STT_MODEL" label="Model" placeholder="Provider default" class="code" autocomplete="off" spellcheck="false"></wa-input>
+      <wa-select id="JARVIS_STT_LANGUAGE" label="Language" hint="Auto-detection needs a provider that supports it."></wa-select>
+      <wa-input id="JARVIS_STT_MODEL" label="Model" placeholder="Provider default" class="code" autocomplete="off" spellcheck="false"></wa-input>
       <wa-select id="whisper-size" label="Model size" class="hidden"></wa-select>
     </div>
   </section>
@@ -148,18 +148,18 @@ wa-details::part(content) { display: grid; gap: var(--wa-space-l); }
     <header class="head"><div><h2 id="llm-title">Agent model</h2><p>Runs the conversation. Claude Code still does the coding work. Pick a fast model with reliable tool calls.</p></div><wa-button size="s" appearance="outlined" data-test="llm">Test</wa-button></header>
     <div class="verdict" id="verdict-llm"></div>
     <wa-radio-group id="llm-where" label="Runs on" orientation="horizontal" size="s"><wa-radio appearance="button" value="api">API</wa-radio><wa-radio appearance="button" value="local">This computer</wa-radio><wa-radio appearance="button" value="server">Your server</wa-radio></wa-radio-group>
-    <wa-select id="VOICE_RELAY_LLM" label="Provider"></wa-select>
+    <wa-select id="JARVIS_LLM" label="Provider"></wa-select>
     <div class="facts" id="llm-facts"></div>
-    <wa-input id="VOICE_RELAY_LLM_MODEL" label="Model" placeholder="Provider default" class="code" autocomplete="off" spellcheck="false">
+    <wa-input id="JARVIS_LLM_MODEL" label="Model" placeholder="Provider default" class="code" autocomplete="off" spellcheck="false">
       <wa-button slot="end" id="browse" size="s" appearance="plain" variant="brand">Browse</wa-button>
     </wa-input>
     <div class="facts" id="llm-found"></div>
     <div class="grid2" id="llm-server">
-      <wa-input id="VOICE_RELAY_LLM_URL" label="Server URL" placeholder="http://localhost:8080/v1" inputmode="url" autocomplete="off" class="code"></wa-input>
-      <wa-input id="VOICE_RELAY_LLM_KEY" type="password" password-toggle label="Server key" placeholder="Only if the server needs one" autocomplete="off"></wa-input>
+      <wa-input id="JARVIS_LLM_URL" label="Server URL" placeholder="http://localhost:8080/v1" inputmode="url" autocomplete="off" class="code"></wa-input>
+      <wa-input id="JARVIS_LLM_KEY" type="password" password-toggle label="Server key" placeholder="Only if the server needs one" autocomplete="off"></wa-input>
     </div>
     <wa-details summary="Advanced" appearance="plain">
-      <wa-textarea id="VOICE_RELAY_LLM_BODY" label="Extra request fields" rows="3" class="code" resize="vertical"
+      <wa-textarea id="JARVIS_LLM_BODY" label="Extra request fields" rows="3" class="code" resize="vertical"
         placeholder='{"chat_template_kwargs": {"enable_thinking": false}}' hint="A JSON object merged into each model request." spellcheck="false"></wa-textarea>
     </wa-details>
   </section>
@@ -168,28 +168,28 @@ wa-details::part(content) { display: grid; gap: var(--wa-space-l); }
     <header class="head"><div><h2 id="tts-title">Voice</h2><p>How the agent sounds.</p></div><wa-button size="s" appearance="outlined" data-test="tts">Test</wa-button></header>
     <div class="verdict" id="verdict-tts"></div>
     <wa-radio-group id="tts-where" label="Runs on" orientation="horizontal" size="s"><wa-radio appearance="button" value="api">API</wa-radio><wa-radio appearance="button" value="local">This computer</wa-radio><wa-radio appearance="button" value="server">Your server</wa-radio></wa-radio-group>
-    <wa-select id="VOICE_RELAY_TTS" label="Provider"></wa-select>
+    <wa-select id="JARVIS_TTS" label="Provider"></wa-select>
     <div class="facts" id="tts-facts"></div>
     <div class="grid2 hidden" id="tts-server">
-      <wa-input id="VOICE_RELAY_TTS_URL" label="Server URL" placeholder="http://gpu-box:8880/v1" inputmode="url" autocomplete="off" class="code"></wa-input>
-      <wa-input id="VOICE_RELAY_TTS_KEY" type="password" password-toggle label="Server key" placeholder="Only if the server needs one" autocomplete="off"></wa-input>
+      <wa-input id="JARVIS_TTS_URL" label="Server URL" placeholder="http://gpu-box:8880/v1" inputmode="url" autocomplete="off" class="code"></wa-input>
+      <wa-input id="JARVIS_TTS_KEY" type="password" password-toggle label="Server key" placeholder="Only if the server needs one" autocomplete="off"></wa-input>
     </div>
     <wa-input id="voice-search" type="search" label="Voice" placeholder="Search voices" with-clear autocomplete="off">
       <svg slot="start" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
     </wa-input>
     <div class="voices" id="voices" role="radiogroup" aria-label="Voices"></div>
-    <wa-input id="VOICE_RELAY_TTS_VOICE" label="Voice ID" placeholder="Picked from the list, or paste one" class="code" autocomplete="off" spellcheck="false"></wa-input>
-    <wa-slider id="VOICE_RELAY_TTS_SPEED" label="Speed" min="0.7" max="1.2" step="0.05" value="1" with-tooltip with-markers></wa-slider>
+    <wa-input id="JARVIS_TTS_VOICE" label="Voice ID" placeholder="Picked from the list, or paste one" class="code" autocomplete="off" spellcheck="false"></wa-input>
+    <wa-slider id="JARVIS_TTS_SPEED" label="Speed" min="0.7" max="1.2" step="0.05" value="1" with-tooltip with-markers></wa-slider>
     <wa-details summary="Advanced" appearance="plain">
-      <wa-input id="VOICE_RELAY_TTS_MODEL" label="Model" placeholder="Provider default" class="code"></wa-input>
+      <wa-input id="JARVIS_TTS_MODEL" label="Model" placeholder="Provider default" class="code"></wa-input>
     </wa-details>
   </section>
 
   <section aria-labelledby="behaviour-title">
-    <header><h2 id="behaviour-title">Behaviour</h2><p>How the agent talks and works. Rules and prompt are Markdown files in <code>~/.config/voice-relay/</code>.</p></header>
+    <header><h2 id="behaviour-title">Behaviour</h2><p>How the agent talks and works. Rules and prompt are Markdown files in <code>~/.config/jarvis/</code>.</p></header>
     <wa-textarea id="rules" label="Your rules" rows="3" resize="auto" hint="Added to the end of the prompt. File: rules.md."
       placeholder="For example: Keep answers to one sentence. Call me Alex. Never send a push without asking twice."></wa-textarea>
-    <wa-input id="VOICE_RELAY_PROJECTS" label="Projects folder" placeholder="~/code" class="code" autocomplete="off" spellcheck="false"
+    <wa-input id="JARVIS_PROJECTS" label="Projects folder" placeholder="~/code" class="code" autocomplete="off" spellcheck="false"
       hint="The agent can open a new Claude Code session in a folder inside it. Empty: the folders next to the linked sessions."></wa-input>
     <wa-details appearance="plain">
       <span slot="summary">Full prompt <wa-badge id="prompt-badge" variant="neutral" appearance="filled" pill>Built-in</wa-badge></span>
@@ -201,7 +201,7 @@ wa-details::part(content) { display: grid; gap: var(--wa-space-l); }
       </div>
     </wa-details>
     <wa-details summary="Advanced" appearance="plain">
-      <wa-input id="VOICE_RELAY_NARRATION_SECONDS" type="number" label="Progress updates, seconds" placeholder="30" min="10" max="300" step="5" without-spin-buttons
+      <wa-input id="JARVIS_NARRATION_SECONDS" type="number" label="Progress updates, seconds" placeholder="30" min="10" max="300" step="5" without-spin-buttons
         hint="While Claude Code works, the agent says what it does no more often than this." style="max-width: 320px"></wa-input>
     </wa-details>
   </section>
@@ -213,7 +213,7 @@ wa-details::part(content) { display: grid; gap: var(--wa-space-l); }
   </section>
 
   <section id="keys-card" aria-labelledby="keys-title">
-    <header><h2 id="keys-title">API keys</h2><p>Stored in <code>~/.config/voice-relay/.env</code> on this computer, readable only by you. Saved keys are never shown.</p></header>
+    <header><h2 id="keys-title">API keys</h2><p>Stored in <code>~/.config/jarvis/.env</code> on this computer, readable only by you. Saved keys are never shown.</p></header>
     <div class="keys" id="keys"></div>
   </section>
 </main>
@@ -244,7 +244,7 @@ wa-details::part(content) { display: grid; gap: var(--wa-space-l); }
 <script type="module">
 const TOKEN = "{{TOKEN}}";
 const WHERE = { api: ["API", "neutral"], local: ["Local", "success"], server: ["Your server", "brand"] };
-const SERVER_KEYS = ["VOICE_RELAY_STT_KEY", "VOICE_RELAY_LLM_KEY", "VOICE_RELAY_TTS_KEY"];
+const SERVER_KEYS = ["JARVIS_STT_KEY", "JARVIS_LLM_KEY", "JARVIS_TTS_KEY"];
 const STT_MODELS = {
   deepgram: ["nova-3-general", "nova-3", "nova-2"], elevenlabs: ["scribe_v2_realtime"],
   assemblyai: ["universal-3-6-pro"], openai: ["gpt-transcribe"], cartesia: ["ink-whisper"],
@@ -253,7 +253,7 @@ const STT_MODELS = {
 const LANGUAGE_NAMES = new Intl.DisplayNames(["en"], { type: "language" });
 const languageName = code => code === "multi" ? "Multilingual, switching mid-sentence" : LANGUAGE_NAMES.of(code) || code;
 const languageCache = {};
-const KINDS = { stt: "VOICE_RELAY_STT", llm: "VOICE_RELAY_LLM", tts: "VOICE_RELAY_TTS" };
+const KINDS = { stt: "JARVIS_STT", llm: "JARVIS_LLM", tts: "JARVIS_TTS" };
 const DEFAULT = "__default__"; // wa-select needs a non-empty value for "Provider default"
 const PLAY = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5v9l7.5-4.5z" fill="currentColor"/></svg>';
 const STOP = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2h8v8H2z" fill="currentColor"/></svg>';
@@ -272,7 +272,7 @@ function el(tag, props = {}, ...children) {
 }
 
 async function api(path, options = {}) {
-  const reply = await fetch(path, { ...options, headers: { "x-voice-relay": TOKEN, "content-type": "application/json" } });
+  const reply = await fetch(path, { ...options, headers: { "x-jarvis": TOKEN, "content-type": "application/json" } });
   const data = await reply.json().catch(() => ({}));
   if (!reply.ok) throw new Error(data.detail || `The server answered ${reply.status}`);
   return data;
@@ -340,7 +340,7 @@ function renderProviders() {
 
 function renderFields() {
   const known = STT_MODELS[provider("stt")];
-  $("VOICE_RELAY_STT_MODEL").hint = provider("stt") === "compatible" ? "The model name the server serves."
+  $("JARVIS_STT_MODEL").hint = provider("stt") === "compatible" ? "The model name the server serves."
     : provider("stt") === "whisper" ? `Size: ${known.join(", ")}. Empty: small.` : known ? `For example: ${known.join(", ")}.` : "";
   for (const name of state.fieldNames) {
     const node = $(name);
@@ -355,35 +355,35 @@ function renderFields() {
   if (document.activeElement !== $("prompt")) $("prompt").value = draft.prompt || state.builtin_prompt;
   renderPromptState();
   const whisper = provider("stt") === "whisper", size = $("whisper-size");
-  $("VOICE_RELAY_STT_MODEL").classList.toggle("hidden", whisper);
+  $("JARVIS_STT_MODEL").classList.toggle("hidden", whisper);
   size.classList.toggle("hidden", !whisper);
-  if (whisper) fillSelect(size, Object.entries(state.whisper_models).map(([name, mb]) => option(name, `${name} · ${mb} MB`)), draft.VOICE_RELAY_STT_MODEL || "small");
-  $("VOICE_RELAY_TTS_SPEED").classList.toggle("hidden", ["piper", "pocket"].includes(provider("tts")));  // they take no speed
-  $("VOICE_RELAY_TTS_SPEED").value = parseFloat(draft.VOICE_RELAY_TTS_SPEED || "1");
-  $("VOICE_RELAY_TTS_SPEED").label = `Speed · ${parseFloat(draft.VOICE_RELAY_TTS_SPEED || "1").toFixed(2)}×`;
+  if (whisper) fillSelect(size, Object.entries(state.whisper_models).map(([name, mb]) => option(name, `${name} · ${mb} MB`)), draft.JARVIS_STT_MODEL || "small");
+  $("JARVIS_TTS_SPEED").classList.toggle("hidden", ["piper", "pocket"].includes(provider("tts")));  // they take no speed
+  $("JARVIS_TTS_SPEED").value = parseFloat(draft.JARVIS_TTS_SPEED || "1");
+  $("JARVIS_TTS_SPEED").label = `Speed · ${parseFloat(draft.JARVIS_TTS_SPEED || "1").toFixed(2)}×`;
   const llm = provider("llm"), app = state.catalog.llm[llm].url;
   $("llm-server").classList.toggle("hidden", llm !== "compatible");
   $("stt-server").classList.toggle("hidden", provider("stt") !== "compatible");
   $("tts-server").classList.toggle("hidden", provider("tts") !== "compatible");
   $("browse").classList.toggle("hidden", llm !== "openrouter");
-  listServerModels(app || (llm === "compatible" ? (draft.VOICE_RELAY_LLM_URL || "").trim() : ""));
-  $("VOICE_RELAY_LLM_MODEL").hint = app ? `The model name in ${state.catalog.llm[llm].name}, at ${app}.` : llm === "compatible" ? "The model name the server serves."
-    : draft.VOICE_RELAY_LLM_MODEL ? "" : `Empty uses ${state.default_models[llm]}, the recommended model.`;
+  listServerModels(app || (llm === "compatible" ? (draft.JARVIS_LLM_URL || "").trim() : ""));
+  $("JARVIS_LLM_MODEL").hint = app ? `The model name in ${state.catalog.llm[llm].name}, at ${app}.` : llm === "compatible" ? "The model name the server serves."
+    : draft.JARVIS_LLM_MODEL ? "" : `Empty uses ${state.default_models[llm]}, the recommended model.`;
 }
 
 const serverModels = {};
 async function listServerModels(url) {
   const box = $("llm-found");
   if (!url) { box.replaceChildren(); return; }
-  serverModels[url] ??= api("/settings/server-models", { method: "POST", body: JSON.stringify({ url, key: draft.VOICE_RELAY_LLM_KEY || "", stage: "llm" }) })
+  serverModels[url] ??= api("/settings/server-models", { method: "POST", body: JSON.stringify({ url, key: draft.JARVIS_LLM_KEY || "", stage: "llm" }) })
     .catch(error => ({ models: [], error: error.message }));
   const reply = await serverModels[url];
-  if ((state.catalog.llm[provider("llm")].url || (draft.VOICE_RELAY_LLM_URL || "").trim()) !== url) return;
+  if ((state.catalog.llm[provider("llm")].url || (draft.JARVIS_LLM_URL || "").trim()) !== url) return;
   const where = state.catalog.llm[provider("llm")].name;
   if (!reply.models.length) { box.replaceChildren(el("span", { class: "text", text: reply.error || `${where} serves no model yet.` })); return; }
   box.replaceChildren(el("span", { class: "text", text: provider("llm") === "compatible" ? "On the server:" : `In ${where}:` }),
-    ...reply.models.slice(0, 20).map(id => el("wa-button", { size: "s", appearance: id === draft.VOICE_RELAY_LLM_MODEL ? "filled" : "outlined", pill: true, text: id,
-      onclick: () => { set("VOICE_RELAY_LLM_MODEL", id); $("VOICE_RELAY_LLM_MODEL").value = id; renderFields(); } })));
+    ...reply.models.slice(0, 20).map(id => el("wa-button", { size: "s", appearance: id === draft.JARVIS_LLM_MODEL ? "filled" : "outlined", pill: true, text: id,
+      onclick: () => { set("JARVIS_LLM_MODEL", id); $("JARVIS_LLM_MODEL").value = id; renderFields(); } })));
 }
 
 function renderPromptState() {
@@ -399,7 +399,7 @@ async function renderVoices() {
   const server = tts === "compatible";  // its voices are the server's own: no list, no default
   $("voice-search").classList.toggle("hidden", server);
   box.classList.toggle("hidden", server);
-  $("VOICE_RELAY_TTS_VOICE").placeholder = server ? "A voice your server has" : "Picked from the list, or paste one";
+  $("JARVIS_TTS_VOICE").placeholder = server ? "A voice your server has" : "Picked from the list, or paste one";
   if (server) return;
   if (!voiceCache[tts]) {
     box.replaceChildren(el("div", { class: "empty" }, el("wa-spinner"), " Loading voices"));
@@ -407,7 +407,7 @@ async function renderVoices() {
     if (provider("tts") !== tts) return;
   }
   const { voices, error } = voiceCache[tts];
-  const chosen = draft.VOICE_RELAY_TTS_VOICE || "";
+  const chosen = draft.JARVIS_TTS_VOICE || "";
   const fallback = query ? [] : [{ id: "", name: "Provider default", detail: "The voice the provider picks" }];
   const shown = [...fallback, ...voices.filter(v => !query || `${v.name} ${v.detail || ""}`.toLowerCase().includes(query))];
   if (shown.length === fallback.length && (error || query)) {
@@ -420,7 +420,7 @@ async function renderVoices() {
     const row = el("div", { class: "voice", role: "radio", tabindex: checked ? "0" : "-1", "aria-checked": String(checked) },
       el("div", { class: "meta" }, el("div", { class: "name", text: v.name }), v.detail ? el("div", { class: "detail", text: v.detail }) : null),
       play, el("span", { class: "tick", "aria-hidden": "true", text: "✓" }));
-    const pick = () => { if (locked("VOICE_RELAY_TTS_VOICE")) return; set("VOICE_RELAY_TTS_VOICE", v.id); $("VOICE_RELAY_TTS_VOICE").value = v.id; renderVoices(); renderProviders(); };
+    const pick = () => { if (locked("JARVIS_TTS_VOICE")) return; set("JARVIS_TTS_VOICE", v.id); $("JARVIS_TTS_VOICE").value = v.id; renderVoices(); renderProviders(); };
     row.addEventListener("click", pick);
     row.addEventListener("keydown", e => {
       if (e.key === " " || e.key === "Enter") { e.preventDefault(); pick(); }
@@ -443,7 +443,7 @@ function renderModels() {
   const list = models.filter(m => !query || `${m.name} ${m.id}`.toLowerCase().includes(query)).slice(0, 150);
   $("models").replaceChildren(...(list.length ? list.map(m => el("div", { class: "model", role: "option", tabindex: "0",
     onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } },
-    onclick: () => { set("VOICE_RELAY_LLM_MODEL", m.id); $("VOICE_RELAY_LLM_MODEL").value = m.id; $("models-dialog").open = false; renderFields(); } },
+    onclick: () => { set("JARVIS_LLM_MODEL", m.id); $("JARVIS_LLM_MODEL").value = m.id; $("models-dialog").open = false; renderFields(); } },
     el("span", {}, el("span", { text: m.name }), m.id === state.recommended ? el("wa-badge", { variant: "brand", appearance: "filled", pill: true, text: "Recommended", style: "margin-left: 8px" }) : null),
     el("span", { class: "id", text: m.id }),
     el("span", { class: "price", text: `$${m.input.toFixed(2)} / $${m.output.toFixed(2)}` }))) : [el("div", { class: "empty", text: models.length ? "No model matches." : "Loading models…" })]));
@@ -483,9 +483,9 @@ function renderStatus() {
 function friendly(problem) {
   const missing = problem.match(/^(\w+_API_KEY): expected an API key for (\w+)/);
   if (missing) return `Add a ${state.key_links[missing[1]]?.[0] || missing[2]} API key below.`;
-  const server = problem.match(/^VOICE_RELAY_(STT|LLM|TTS)_(URL|MODEL|VOICE):/);
+  const server = problem.match(/^JARVIS_(STT|LLM|TTS)_(URL|MODEL|VOICE):/);
   if (server) return `${{ STT: "Speech recognition", LLM: "Agent model", TTS: "Voice" }[server[1]]}: set the ${server[2].toLowerCase()} of your server.`;
-  const model = problem.match(/^VOICE_RELAY_\w+: expected the (\w+) model on this computer/);
+  const model = problem.match(/^JARVIS_\w+: expected the (\w+) model on this computer/);
   if (model) return `Install ${model[1]} under On this computer below.`;
   return problem;
 }
@@ -493,15 +493,15 @@ function friendly(problem) {
 function validate() {
   const errors = [];
   const check = (id, message, hint) => { const node = $(id); node.hint = message || hint || ""; node.classList.toggle("error", !!message); if (message) errors.push(message); };
-  const body = ($("VOICE_RELAY_LLM_BODY").value || "").trim();
+  const body = ($("JARVIS_LLM_BODY").value || "").trim();
   let bodyError = "";
   if (body) { try { const v = JSON.parse(body); if (typeof v !== "object" || Array.isArray(v) || v === null) bodyError = "Enter a JSON object, for example {\"key\": \"value\"}."; } catch { bodyError = "This is not valid JSON. Check quotes and braces."; } }
-  check("VOICE_RELAY_LLM_BODY", bodyError, "A JSON object merged into each model request.");
-  const url = ($("VOICE_RELAY_LLM_URL").value || "").trim();
-  check("VOICE_RELAY_LLM_URL", url && !/^https?:\/\/\S+$/.test(url) ? "Enter a URL that starts with http:// or https://."
+  check("JARVIS_LLM_BODY", bodyError, "A JSON object merged into each model request.");
+  const url = ($("JARVIS_LLM_URL").value || "").trim();
+  check("JARVIS_LLM_URL", url && !/^https?:\/\/\S+$/.test(url) ? "Enter a URL that starts with http:// or https://."
     : provider("llm") === "compatible" && !url ? "A custom server needs its URL." : "");
-  const n = String($("VOICE_RELAY_NARRATION_SECONDS").value ?? "").trim();
-  check("VOICE_RELAY_NARRATION_SECONDS", n && (isNaN(+n) || +n < 10 || +n > 300) ? "Enter a number of seconds from 10 to 300." : "",
+  const n = String($("JARVIS_NARRATION_SECONDS").value ?? "").trim();
+  check("JARVIS_NARRATION_SECONDS", n && (isNaN(+n) || +n < 10 || +n > 300) ? "Enter a number of seconds from 10 to 300." : "",
     "While Claude Code works, the agent says what it does no more often than this.");
   return errors.length === 0;
 }
@@ -532,7 +532,7 @@ function renderLocal() {
 }
 
 const hintOf = model => state.catalog[model.stage][model.provider].hint;
-const settingValues = () => Object.fromEntries(state.fieldNames.filter(name => name.startsWith("VOICE_RELAY_")).map(name => [name, draft[name] ?? ""]));
+const settingValues = () => Object.fromEntries(state.fieldNames.filter(name => name.startsWith("JARVIS_")).map(name => [name, draft[name] ?? ""]));
 const engineState = (provider, values) => api("/settings/engine", { method: "POST", body: JSON.stringify({ provider, values }) });
 const engineCache = {};
 
@@ -585,10 +585,10 @@ async function localAction(name, action) {
 }
 
 async function renderLanguages() {
-  const stt = provider("stt"), select = $("VOICE_RELAY_STT_LANGUAGE");
+  const stt = provider("stt"), select = $("JARVIS_STT_LANGUAGE");
   languageCache[stt] ??= await api(`/settings/languages?provider=${stt}`).catch(error => ({ codes: [], error: error.message }));
   if (provider("stt") !== stt) return;
-  const { codes, error } = languageCache[stt], lang = draft.VOICE_RELAY_STT_LANGUAGE || "";
+  const { codes, error } = languageCache[stt], lang = draft.JARVIS_STT_LANGUAGE || "";
   const rows = codes.map(code => [code, languageName(code)]).sort((a, b) => a[1].localeCompare(b[1]));
   if (lang && !codes.includes(lang)) rows.unshift([lang, `${languageName(lang)}, not listed for this provider`]);
   fillSelect(select, [option(DEFAULT, "Provider default"), ...rows.map(([code, name]) => option(code, name))], lang || DEFAULT);
@@ -627,7 +627,7 @@ function choose(kind, picked) {
   if (picked === provider(kind)) return;
   set(name, picked);
   set(`${name}_MODEL`, "");  // a model name belongs to the provider it was picked for
-  if (kind === "tts") set("VOICE_RELAY_TTS_VOICE", "");
+  if (kind === "tts") set("JARVIS_TTS_VOICE", "");
   render(); validate();
 }
 
@@ -641,21 +641,21 @@ for (const [kind, name] of Object.entries(KINDS)) {
     choose(kind, where === "api" ? api : state.catalog[kind][kept].where === where ? kept : first);
   });
 }
-$("whisper-size").addEventListener("change", () => { set("VOICE_RELAY_STT_MODEL", $("whisper-size").value); renderProviders(); });
-$("VOICE_RELAY_STT_LANGUAGE").addEventListener("change", () => {
-  set("VOICE_RELAY_STT_LANGUAGE", $("VOICE_RELAY_STT_LANGUAGE").value === DEFAULT ? "" : $("VOICE_RELAY_STT_LANGUAGE").value);
+$("whisper-size").addEventListener("change", () => { set("JARVIS_STT_MODEL", $("whisper-size").value); renderProviders(); });
+$("JARVIS_STT_LANGUAGE").addEventListener("change", () => {
+  set("JARVIS_STT_LANGUAGE", $("JARVIS_STT_LANGUAGE").value === DEFAULT ? "" : $("JARVIS_STT_LANGUAGE").value);
   renderProviders();  // Moonshine has a model per language
 });
-$("VOICE_RELAY_LLM_URL").addEventListener("change", renderFields);
-for (const name of ["VOICE_RELAY_STT_MODEL", "VOICE_RELAY_STT_URL", "VOICE_RELAY_STT_KEY", "VOICE_RELAY_LLM_MODEL", "VOICE_RELAY_LLM_URL",
-  "VOICE_RELAY_LLM_KEY", "VOICE_RELAY_LLM_BODY", "VOICE_RELAY_TTS_VOICE", "VOICE_RELAY_TTS_MODEL", "VOICE_RELAY_TTS_URL", "VOICE_RELAY_TTS_KEY",
-  "rules", "VOICE_RELAY_PROJECTS", "VOICE_RELAY_NARRATION_SECONDS"]) {
-  $(name).addEventListener("input", () => { set(name, String($(name).value ?? "")); if (name === "VOICE_RELAY_TTS_VOICE") renderVoices(); if (name === "VOICE_RELAY_LLM_MODEL") renderFields(); });
+$("JARVIS_LLM_URL").addEventListener("change", renderFields);
+for (const name of ["JARVIS_STT_MODEL", "JARVIS_STT_URL", "JARVIS_STT_KEY", "JARVIS_LLM_MODEL", "JARVIS_LLM_URL",
+  "JARVIS_LLM_KEY", "JARVIS_LLM_BODY", "JARVIS_TTS_VOICE", "JARVIS_TTS_MODEL", "JARVIS_TTS_URL", "JARVIS_TTS_KEY",
+  "rules", "JARVIS_PROJECTS", "JARVIS_NARRATION_SECONDS"]) {
+  $(name).addEventListener("input", () => { set(name, String($(name).value ?? "")); if (name === "JARVIS_TTS_VOICE") renderVoices(); if (name === "JARVIS_LLM_MODEL") renderFields(); });
   $(name).addEventListener("blur", validate);
 }
-$("VOICE_RELAY_TTS_SPEED").valueFormatter = v => `${Number(v).toFixed(2)}×`;
-const speedLabel = () => { $("VOICE_RELAY_TTS_SPEED").label = `Speed · ${Number($("VOICE_RELAY_TTS_SPEED").value).toFixed(2)}×`; };
-$("VOICE_RELAY_TTS_SPEED").addEventListener("input", () => { const v = Number($("VOICE_RELAY_TTS_SPEED").value); set("VOICE_RELAY_TTS_SPEED", v === 1 ? "" : v.toFixed(2)); speedLabel(); });
+$("JARVIS_TTS_SPEED").valueFormatter = v => `${Number(v).toFixed(2)}×`;
+const speedLabel = () => { $("JARVIS_TTS_SPEED").label = `Speed · ${Number($("JARVIS_TTS_SPEED").value).toFixed(2)}×`; };
+$("JARVIS_TTS_SPEED").addEventListener("input", () => { const v = Number($("JARVIS_TTS_SPEED").value); set("JARVIS_TTS_SPEED", v === 1 ? "" : v.toFixed(2)); speedLabel(); });
 $("prompt").addEventListener("input", () => {
   const text = String($("prompt").value ?? "");
   set("prompt", text.trim() === state.builtin_prompt.trim() ? "" : text); renderPromptState();

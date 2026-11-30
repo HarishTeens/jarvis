@@ -1,4 +1,4 @@
-# Feature spec: voice workspace
+# Feature spec: Jarvis workspace
 
 Status: approved, in progress · 2026-11-29
 
@@ -334,15 +334,15 @@ confirmed as the driver.
 | Login | Works with the local claude.ai login (see open decision 1) |
 | Whisper and smart-turn delay | Measured in phase 3: 3.0 s |
 
-**Phase 1** is built: `voice-relay workspace` serves http://127.0.0.1:7861/. Build the GUI
-first with `cd ui && npm install && npm run build`. `VOICE_RELAY_WORKSPACE_MODEL` sets the
+**Phase 1** is built: `jarvis workspace` serves http://127.0.0.1:7861/. Build the GUI
+first with `cd ui && npm install && npm run build`. `JARVIS_WORKSPACE_MODEL` sets the
 worker model.
 
 **Phase 2** is built: you type to the agent in the left pane. `send`, `interrupt` and
 `start_session` work only in a turn that answers you, `send` needs one of your last 6
 messages, and the server posts its own "Sent to" and "Stopped" lines. The orchestrator
 runs with no built-in tools, no user settings or plugins, and saves no Claude Code transcript.
-`VOICE_RELAY_ORCHESTRATOR_MODEL` sets its model (default Haiku).
+`JARVIS_ORCHESTRATOR_MODEL` sets its model (default Haiku).
 
 A live check with Haiku on two scratch projects passed recall, verbatim send, the approval
 announcement and one injected instruction from a worker (the model ignored it; the code
@@ -407,7 +407,7 @@ Known gaps:
 **Speech recognition** was changed after a calibration with the operator's voice. On Apple
 silicon, `uv sync --inexact --extra mlx` adds Whisper large-v3-turbo on the GPU, used once
 the model is on disk (the calibration script downloads it).
-`VOICE_RELAY_WORKSPACE_STT=cpu` turns it off. Both paths get a list of the project's words,
+`JARVIS_WORKSPACE_STT=cpu` turns it off. Both paths get a list of the project's words,
 and a transcript that gives that list back is dropped. On 19 recorded lines through turn
 detection, wrong words fell from 22% to 11% and the median wait for the end of the turn from
 1.8 to 1.3 s. This is optimistic: the list holds words of those lines, and the same takes

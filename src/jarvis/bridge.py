@@ -223,7 +223,7 @@ class Bridge:
             await params.result_callback(f"not opened: {folder}")
             return
         try:
-            command = settings.environment().get("VOICE_RELAY_TERMINAL", "").strip()
+            command = settings.environment().get("JARVIS_TERMINAL", "").strip()
             await asyncio.to_thread(terminal.open_claude, folder, resume=resume, terminal=command)
         except OSError as error:
             await params.result_callback(f"not opened: {error}")
@@ -236,7 +236,7 @@ class Bridge:
         await params.result_callback(opened + trust + held)
 
     def _roots(self) -> list[Path]:
-        projects = settings.environment().get("VOICE_RELAY_PROJECTS", "").strip()
+        projects = settings.environment().get("JARVIS_PROJECTS", "").strip()
         roots = [Path(projects).expanduser()] if projects else []
         return roots + [folder.parent for folder in self.sessions.folders()]
 

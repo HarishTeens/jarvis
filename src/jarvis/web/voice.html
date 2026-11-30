@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>voice-relay</title>
+<title>Jarvis</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27%234f46e5%27 stroke-width=%272.4%27 stroke-linecap=%27round%27%3E%3Cpath d=%27M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4%27/%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@awesome.me/webawesome@3.14.0/dist-cdn/styles/webawesome.css">
 <script type="module" src="https://cdn.jsdelivr.net/npm/@awesome.me/webawesome@3.14.0/dist-cdn/webawesome.loader.js"></script>
@@ -103,7 +103,7 @@ li.waiting { outline: 1px solid var(--waiting); }
 <header class="top">
   <div class="brand">
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></svg>
-    voice-relay
+    Jarvis
   </div>
   <button class="gear" id="gear" aria-label="Setup" title="Setup">
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
@@ -194,7 +194,7 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-async function api(path, body, headers = { "x-voice-relay": TOKEN }) {
+async function api(path, body, headers = { "x-jarvis": TOKEN }) {
   const reply = await fetch(path, { method: body ? "POST" : "GET", body: body && JSON.stringify(body), headers: { ...headers, "content-type": "application/json" } });
   const data = reply.status === 204 ? {} : await reply.json().catch(() => ({}));
   if (!reply.ok) throw new Error(data.detail || `The server answered ${reply.status}`);
@@ -204,7 +204,7 @@ const desktopApi = (path, body) => api(path, body, { authorization: `Bearer ${TO
 
 /* Setup: three parts, each on an API, on this computer or on the operator's server. */
 
-const env = stage => `VOICE_RELAY_${stage.toUpperCase()}`;
+const env = stage => `JARVIS_${stage.toUpperCase()}`;
 const saved = stage => state.values[env(stage)] || state.providers[stage][0];
 const whereOf = (stage, provider) => state.catalog[stage][provider].where;
 const on = (stage, where) => state.providers[stage].filter(name => whereOf(stage, name) === where);
@@ -253,12 +253,12 @@ function fields(stage, { where, provider }) {
     return box;
   }
   if (where === "local" && stage === "tts") {
-    const voice = pickField("VOICE_RELAY_TTS_VOICE", "Voice", [], (mine && state.values.VOICE_RELAY_TTS_VOICE) || state.voice_defaults[provider]);
+    const voice = pickField("JARVIS_TTS_VOICE", "Voice", [], (mine && state.values.JARVIS_TTS_VOICE) || state.voice_defaults[provider]);
     box.append(voice);
     api(`/settings/voices?provider=${provider}`).then(({ voices }) => {
-      const language = (typed.VOICE_RELAY_STT_LANGUAGE ?? state.values.VOICE_RELAY_STT_LANGUAGE ?? "").split("-")[0];
+      const language = (typed.JARVIS_STT_LANGUAGE ?? state.values.JARVIS_STT_LANGUAGE ?? "").split("-")[0];
       const near = !mine && language && voices.find(v => v.id.startsWith(`${language}_`));  // a Piper voice in the operator's language
-      if (near && typed.VOICE_RELAY_TTS_VOICE === undefined) voice.dataset.value = near.id;
+      if (near && typed.JARVIS_TTS_VOICE === undefined) voice.dataset.value = near.id;
       fill(voice, voices.map(v => [v.id, v.detail ? `${v.name} · ${v.detail}` : v.name]));
     }).catch(() => {});
     return box;
@@ -285,7 +285,7 @@ function fields(stage, { where, provider }) {
   };
   box.querySelector(`[data-env="${name}_URL"]`)?.addEventListener("change", list);
   list();
-  if (stage === "tts") box.append(input("VOICE_RELAY_TTS_VOICE", "Voice", mine ? state.values.VOICE_RELAY_TTS_VOICE || "" : "", { class: "code", placeholder: "A voice the server has" }));
+  if (stage === "tts") box.append(input("JARVIS_TTS_VOICE", "Voice", mine ? state.values.JARVIS_TTS_VOICE || "" : "", { class: "code", placeholder: "A voice the server has" }));
   return box;
 }
 
@@ -365,7 +365,7 @@ function collect() {
     const { provider } = picks[stage];
     const name = env(stage);
     values[name] = provider;
-    if (provider !== saved(stage)) Object.assign(values, { [`${name}_MODEL`]: "" }, stage === "tts" ? { VOICE_RELAY_TTS_VOICE: "" } : {});
+    if (provider !== saved(stage)) Object.assign(values, { [`${name}_MODEL`]: "" }, stage === "tts" ? { JARVIS_TTS_VOICE: "" } : {});
     for (const field of $(`part-${stage}`).querySelectorAll("[data-env]")) {
       const value = String(field.value ?? "").trim().replace(DEFAULT, "");
       const secret = field.hasAttribute("data-key") || field.dataset.env.endsWith("_KEY");
@@ -383,7 +383,7 @@ function verdict(stage, kind, text, audioUrl) {
 }
 
 function stageOf(problem) {
-  const named = problem.match(/^VOICE_RELAY_(STT|LLM|TTS)/);
+  const named = problem.match(/^JARVIS_(STT|LLM|TTS)/);
   if (named) return named[1].toLowerCase();
   return Object.keys(PARTS).find(stage => problem.startsWith(`${state.key_names[picks[stage].provider]}:`));
 }
@@ -391,7 +391,7 @@ function stageOf(problem) {
 function friendly(problem) {
   const key = problem.match(/^(\w+_API_KEY):/);
   if (key) return `Paste the ${state.key_links[key[1]]?.[0] || key[1]} key.`;
-  return problem.replace(/^VOICE_RELAY_\w+?: /, "").replace(/^expected /, "Missing: ");
+  return problem.replace(/^JARVIS_\w+?: /, "").replace(/^expected /, "Missing: ");
 }
 
 function confirmInstall(missing) {
@@ -552,7 +552,7 @@ function say(who, text) {
 
 function renderSessions(sessions) {
   if (!sessions.length) {
-    $("sessions").replaceChildren(el("li", { class: "empty", text: "No session linked. Run /voice-relay in Claude Code." }));
+    $("sessions").replaceChildren(el("li", { class: "empty", text: "No session linked. Run /jarvis in Claude Code." }));
     return;
   }
   $("sessions").replaceChildren(...sessions.map(session => {

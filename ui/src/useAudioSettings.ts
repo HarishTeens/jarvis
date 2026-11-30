@@ -13,7 +13,7 @@ export type AudioSettings = {
 
 export type Device = { id: string; name: string }
 
-const KEY = 'voice-workspace.audio'
+const KEY = 'jarvis.audio'
 const DEFAULTS: AudioSettings = {
   mic: '',
   speaker: '',
@@ -28,7 +28,9 @@ export const canChooseSpeaker = 'setSinkId' in HTMLMediaElement.prototype
 
 function saved(): AudioSettings {
   try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }
+    // the second key holds the choices made before the rename to Jarvis
+    const kept = localStorage.getItem(KEY) ?? localStorage.getItem(['voice', 'workspace.audio'].join('-'))
+    return { ...DEFAULTS, ...JSON.parse(kept ?? '{}') }
   } catch {
     return DEFAULTS
   }

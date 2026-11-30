@@ -7,4 +7,4 @@ __pycache__/
 tsconfig.json
 !ui/tsconfig.json
 ui/node_modules/
-src/voice_relay/workspace/static/
+src/jarvis/workspace/static/

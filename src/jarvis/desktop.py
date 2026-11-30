@@ -1,5 +1,5 @@
 """The server as a desktop process: detached start, idle stop, log, tray and voice window.
-No pipecat import, so `voice-relay start` stays fast."""
+No pipecat import, so `jarvis start` stays fast."""
 
 from __future__ import annotations
 
@@ -49,22 +49,22 @@ def launch() -> int:
     """Starts the server detached and waits until it answers. Gives the exit code."""
     base = f"http://{HOST}:{settings.port()}"
     if _healthy(base):
-        print(f"voice-relay: running at {base}")
+        print(f"jarvis: running at {base}")
         return 0
     START_LOG.parent.mkdir(parents=True, exist_ok=True)
     with START_LOG.open("w", encoding="utf-8") as log:
-        child = _detached([sys.executable, "-m", "voice_relay.run"], log)
+        child = _detached([sys.executable, "-m", "jarvis.run"], log)
     deadline = time.monotonic() + START_SECONDS
     while time.monotonic() < deadline:
         if child.poll() is not None:
             tail = START_LOG.read_text(encoding="utf-8").strip().splitlines()[-5:]
-            print("voice-relay: the server stopped at start:", *tail, sep="\n", file=sys.stderr)
+            print("jarvis: the server stopped at start:", *tail, sep="\n", file=sys.stderr)
             return 1
         if _healthy(base):
-            print(f"voice-relay: started at {base}")
+            print(f"jarvis: started at {base}")
             return 0
         time.sleep(0.3)
-    print(f"voice-relay: no answer at {base} in {START_SECONDS:.0f} s", file=sys.stderr)
+    print(f"jarvis: no answer at {base} in {START_SECONDS:.0f} s", file=sys.stderr)
     return 1
 
 
@@ -106,7 +106,7 @@ def show(url: str, *, window: bool) -> None:
             )
             return
         except OSError as error:
-            logger.warning("voice-relay: the app window did not open: {}", error)
+            logger.warning("jarvis: the app window did not open: {}", error)
     webbrowser.open(url)
 
 
@@ -121,25 +121,25 @@ async def _idle_stop(active: Callable[[], bool]) -> None:
         if active():
             since = time.monotonic()
         elif time.monotonic() - since > IDLE_SECONDS:
-            logger.info("voice-relay: no session and no voice client, stopping")
+            logger.info("jarvis: no session and no voice client, stopping")
             stop()
             return
 
 
 def _tray(port: int) -> subprocess.Popen[bytes] | None:
-    if settings.environment().get("VOICE_RELAY_TRAY", "").lower() == "off":
+    if settings.environment().get("JARVIS_TRAY", "").lower() == "off":
         return None
     try:
         with TRAY_LOG.open("a", encoding="utf-8") as log:
             return subprocess.Popen(
-                [sys.executable, "-m", "voice_relay.tray", str(port)],
+                [sys.executable, "-m", "jarvis.tray", str(port)],
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=log,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
     except OSError as error:
-        logger.warning("voice-relay: the tray did not start: {}", error)
+        logger.warning("jarvis: the tray did not start: {}", error)
         return None
 
 
@@ -185,4 +185,4 @@ def _healthy(base: str) -> bool:
         reply = httpx.get(f"{base}/claude/health", timeout=2)
     except httpx.HTTPError:
         return False
-    return reply.status_code == 200 and "voice-relay" in reply.text
+    return reply.status_code == 200 and "jarvis" in reply.text

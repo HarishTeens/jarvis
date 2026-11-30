@@ -1,7 +1,7 @@
 import asyncio
 
-from voice_relay.workspace.speech import Speech
-from voice_relay.workspace.voice import service
+from jarvis.workspace.speech import Speech
+from jarvis.workspace.voice import service
 
 
 def make():
@@ -88,11 +88,11 @@ async def test_the_agents_own_words_are_an_echo_but_short_answers_are_not():
 
 def test_only_engines_on_this_computer_are_used():
     cloud = {
-        "VOICE_RELAY_STT": "deepgram",
-        "VOICE_RELAY_STT_MODEL": "nova",
-        "VOICE_RELAY_TTS": "openai",
+        "JARVIS_STT": "deepgram",
+        "JARVIS_STT_MODEL": "nova",
+        "JARVIS_TTS": "openai",
     }
     assert (service("stt", cloud).provider, service("stt", cloud).model) == ("whisper", "")
     assert (service("tts", cloud).provider, service("tts", cloud).voice) == ("kokoro", "af_heart")
-    mine = {"VOICE_RELAY_TTS": "kokoro", "VOICE_RELAY_TTS_VOICE": "bm_daniel"}
+    mine = {"JARVIS_TTS": "kokoro", "JARVIS_TTS_VOICE": "bm_daniel"}
     assert service("tts", mine).voice == "bm_daniel"

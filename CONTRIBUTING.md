@@ -4,13 +4,13 @@ Bug reports, ideas and pull requests are welcome.
 
 ## Report a bug or ask for a feature
 
-Open an [issue](https://github.com/softcery/claude-code-voice-relay/issues/new/choose) and pick the form. For a bug, add your system, the Claude Code version and the last lines of `~/.config/voice-relay/server.log`. Remove keys and private paths from the log first.
+The repository is private, so this is for people with access. Open an [issue](https://github.com/HarishTeens/jarvis/issues/new/choose) and pick the form. For a bug, add your system, the Claude Code version and the last lines of `~/.config/jarvis/server.log`. Remove keys and private paths from the log first.
 
 ## Set up
 
 1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Claude Code 2.1.303 or later.
 2. Clone the repository and run `uv sync`.
-3. Run `claude --plugin-dir .` to load the mod from your checkout, then `/voice-relay`.
+3. Run `claude --plugin-dir .` to load the mod from your checkout, then `/jarvis`.
 
 ## Before a pull request
 
@@ -18,8 +18,9 @@ Run these checks. Each must pass:
 
 ```
 uv run pytest
-uv run ruff check src tests
-uv run ruff format --check src tests
+uv run ruff check src tests scripts
+uv run ruff format --check src tests scripts
+(cd ui && npm install && npm run build)
 claude plugin test .
 claude plugin validate .
 ```
@@ -34,9 +35,12 @@ claude plugin validate .
 | Path | What it holds |
 | --- | --- |
 | `hooks/register.ts` | The mod in each Claude Code session: links it, takes tasks, reports progress and answers |
-| `src/voice_relay/` | The pipecat voice server, its routes, the bridge to the sessions and the settings |
-| `src/voice_relay/prompts/` | The voice agent's prompt |
-| `src/voice_relay/web/` | The voice window and the settings page |
+| `src/jarvis/` | The pipecat voice server, its routes, the bridge to the sessions and the settings |
+| `src/jarvis/prompts/` | The voice agent's prompt |
+| `src/jarvis/web/` | The voice window and the settings page |
+| `src/jarvis/workspace/` | The Jarvis workspace server: sessions, the agent, voice, canvas and scratchpad |
+| `ui/` | The workspace's web app |
+| `scripts/` | Voice calibration in the terminal |
 | `tests/` | pytest for the server, `claude plugin test` for the mod |
 
 ## Code of conduct

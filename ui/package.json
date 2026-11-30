@@ -1,9 +1,9 @@
 {
-  "name": "voice-workspace-ui",
+  "name": "jarvis-ui",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && vite build && cp -R node_modules/@excalidraw/excalidraw/dist/prod/fonts ../src/voice_relay/workspace/static/assets/fonts"
+    "build": "tsc --noEmit && vite build && cp -R node_modules/@excalidraw/excalidraw/dist/prod/fonts ../src/jarvis/workspace/static/assets/fonts"
   },
   "dependencies": {
     "@excalidraw/excalidraw": "^0.18.1",

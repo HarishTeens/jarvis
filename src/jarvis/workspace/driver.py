@@ -154,7 +154,7 @@ class SdkDriver:
                 can_use_tool=can_use_tool,
                 include_partial_messages=True,
                 system_prompt={"type": "preset", "preset": "claude_code"},
-                env={"VOICE_RELAY_LINK": "0"},
+                env={"JARVIS_LINK": "0"},
             )
         )
         await client.connect()

@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from voice_relay import calibration
-from voice_relay.calibration import LINES, Option
+from jarvis import calibration
+from jarvis.calibration import LINES, Option
 
 
 def test_takes_are_kept_and_resampled(tmp_path):
@@ -14,9 +14,9 @@ def test_takes_are_kept_and_resampled(tmp_path):
 
 
 def test_word_errors():
-    said = calibration.words("Delete the other voice-relay session.")
+    said = calibration.words("Delete the other voice-agent session.")
     assert calibration.errors(said, said) == 0
-    assert calibration.errors(said, calibration.words("delete the mother voice relay")) == 2
+    assert calibration.errors(said, calibration.words("delete the mother voice agent")) == 2
 
 
 def test_results_are_ranked_and_only_settings_the_app_has_are_offered():

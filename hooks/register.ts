@@ -6,7 +6,7 @@ const LINE_CHARS = 400
 const TARGET_CHARS = 60
 const HISTORY_CHARS = 24_000 // the newest messages of the session, about 6k tokens
 const MESSAGE_CHARS = 4_000
-const TOKEN_FILE = '.config/voice-relay/token'
+const TOKEN_FILE = '.config/jarvis/token'
 const REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g
 const STOPPED =
   'The operator stopped the previous request before it finished. Resume it only if this prompt asks for it.'
@@ -19,7 +19,7 @@ type Link = {
   on: boolean
   polling: boolean
   base: string
-  attempt: number // a newer /voice-relay or off ends an older connect
+  attempt: number // a newer /jarvis or off ends an older connect
   name?: string
   headers?: Record<string, string>
   running?: string
@@ -32,15 +32,15 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     await $.command.register({
-      name: 'voice-relay',
-      description: 'Talk to this session by voice. /voice-relay settings, off, quit.',
+      name: 'jarvis',
+      description: 'Talk to this session by voice. /jarvis settings, off, quit.',
       argumentHint: '[settings|off|quit]',
     })
-    if ((await $.env.get('VOICE_RELAY_LINK')) === '1') void connect($, link, options)
+    if ((await $.env.get('JARVIS_LINK')) === '1') void connect($, link, options)
     return started
   })
 
-  on('command.run', { command: 'voice-relay' }, async ($, e) => {
+  on('command.run', { command: 'jarvis' }, async ($, e) => {
     const args = e.args.trim()
     if (args === 'off' || args === 'quit') {
       link.attempt += 1
@@ -55,7 +55,7 @@ export const register: Register = (on, options) => {
     }
     void connect($, link, options)
     return { text: `Voice link starting. The voice window opens at ${link.base}/voice.` }
-  }).catch(() => ({ text: 'The voice link did not start. Run /voice-relay again.' }))
+  }).catch(() => ({ text: 'The voice link did not start. Run /jarvis again.' }))
 
   on('session.end', async ($, e, next) => {
     if (link.on) await call($, link, '/claude/unlink', {})
@@ -128,9 +128,9 @@ async function start($: EngineInterface, options: PluginOptions): Promise<boolea
   $.ui.status('starting the voice server, the first start installs it')
   const root = $.plugin.root
   const started = await $.process
-    .run(['uv', 'run', '--frozen', '--no-dev', '--quiet', '--project', root, 'voice-relay', 'start'], {
+    .run(['uv', 'run', '--frozen', '--no-dev', '--quiet', '--project', root, 'jarvis', 'start'], {
       cwd: root,
-      env: { VOICE_RELAY_PORT: String(options.port || 7860) },
+      env: { JARVIS_PORT: String(options.port || 7860) },
       timeoutMs: START_MS,
     })
     .catch((error: unknown) => String(error))
@@ -173,7 +173,7 @@ async function poll($: EngineInterface, link: Link) {
         await run($, JSON.parse(text) as Command, link).catch(error => $.ui.log(`A voice command failed: ${String(error)}`))
       }
     } else {
-      $.ui.status(`the voice server answers ${status || 'nothing'}. Run /voice-relay to start it.`)
+      $.ui.status(`the voice server answers ${status || 'nothing'}. Run /jarvis to start it.`)
       await pause($, RETRY_MS)
     }
   }
@@ -194,7 +194,7 @@ async function run($: EngineInterface, command: Command, link: Link): Promise<vo
 async function up($: EngineInterface, link: Link): Promise<boolean> {
   return $.http
     .fetch(`${link.base}/claude/health`)
-    .then(reply => reply.status === 200 && reply.text.includes('voice-relay'))
+    .then(reply => reply.status === 200 && reply.text.includes('jarvis'))
     .catch(() => false)
 }
 

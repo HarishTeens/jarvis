@@ -9,7 +9,7 @@ from pipecat.frames.frames import (
 )
 from pipecat.tests.utils import run_test
 
-from voice_relay.processors import Preamble
+from jarvis.processors import Preamble
 
 CALL = FunctionCallFromLLM(function_name="send_task", tool_call_id="1", arguments={}, context=None)
 

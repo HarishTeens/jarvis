@@ -39,8 +39,8 @@ def from_the_list(heard: str) -> bool:
 
 
 def use_mlx(env: Mapping[str, str]) -> bool:
-    """True when the GPU model can run now. VOICE_RELAY_WORKSPACE_STT=cpu turns it off."""
-    if env.get("VOICE_RELAY_WORKSPACE_STT") == "cpu":
+    """True when the GPU model can run now. JARVIS_WORKSPACE_STT=cpu turns it off."""
+    if env.get("JARVIS_WORKSPACE_STT") == "cpu":
         return False
     if sys.platform != "darwin" or platform.machine() != "arm64":
         return False

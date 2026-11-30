@@ -25,5 +25,5 @@ function noFontCdn(): Plugin {
 export default defineConfig({
   plugins: [react(), noFontCdn()],
   define: { 'process.env.IS_PREACT': JSON.stringify('false') },
-  build: { outDir: '../src/voice_relay/workspace/static', emptyOutDir: true },
+  build: { outDir: '../src/jarvis/workspace/static', emptyOutDir: true },
 })

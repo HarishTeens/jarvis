@@ -24,7 +24,7 @@ from .orchestrator import MODEL, Orchestrator, SdkBrain
 from .voice import Voice, VoiceError
 
 PORT = 7861
-TOKEN_HEADER = "x-voice-workspace"
+TOKEN_HEADER = "x-jarvis"
 STATIC = Path(__file__).parent / "static"
 AUTH_SECONDS = 5.0
 UNBUILT = "The GUI is not built. Run: cd ui && npm install && npm run build"
@@ -176,13 +176,13 @@ def create(hub: Hub, agent: Orchestrator, *, token: str, port: int) -> FastAPI:
 def serve() -> None:
     import uvicorn
 
-    port = int(os.environ.get("VOICE_RELAY_WORKSPACE_PORT") or PORT)
+    port = int(os.environ.get("JARVIS_WORKSPACE_PORT") or PORT)
     hub = Hub(
-        SdkDriver(model=os.environ.get("VOICE_RELAY_WORKSPACE_MODEL") or None),
+        SdkDriver(model=os.environ.get("JARVIS_WORKSPACE_MODEL") or None),
         trusted=terminal.trusted,
         own=settings.CONFIG_DIR / "workspace-sessions.json",
     )
-    model = os.environ.get("VOICE_RELAY_ORCHESTRATOR_MODEL") or MODEL
+    model = os.environ.get("JARVIS_ORCHESTRATOR_MODEL") or MODEL
 
     async def brain(orchestrator: Orchestrator) -> SdkBrain:
         folder = settings.CONFIG_DIR / "orchestrator"
@@ -196,5 +196,5 @@ def serve() -> None:
         scratch=settings.CONFIG_DIR / "workspace-scratch.json",
     )
     app = create(hub, agent, token=settings.token(), port=port)
-    print(f"voice workspace: http://{settings.HOST}:{port}/")
+    print(f"Jarvis workspace: http://{settings.HOST}:{port}/")
     uvicorn.run(app, host=settings.HOST, port=port)

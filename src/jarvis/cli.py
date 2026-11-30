@@ -4,6 +4,9 @@ import sys
 
 
 def main() -> None:
+    from .migrate import migrate
+
+    migrate()  # before anything reads or writes the config folder
     if sys.argv[1:] == ["start"]:
         from .desktop import launch
 

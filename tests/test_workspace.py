@@ -5,9 +5,9 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from voice_relay.workspace import app, history
-from voice_relay.workspace.hub import AFTER_STOP, Hub, HubError
-from voice_relay.workspace.orchestrator import Orchestrator
+from jarvis.workspace import app, history
+from jarvis.workspace.hub import AFTER_STOP, Hub, HubError
+from jarvis.workspace.orchestrator import Orchestrator
 
 
 class FakeConnection:

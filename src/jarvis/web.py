@@ -32,7 +32,7 @@ from .settings import (
 )
 
 PAGES = {"/voice": "voice.html", "/settings": "settings.html"}
-TOKEN_HEADER = "x-voice-relay"
+TOKEN_HEADER = "x-jarvis"
 CACHE_SECONDS = 600.0
 KEY_LINKS = {
     "ELEVENLABS_API_KEY": ["ElevenLabs", "https://elevenlabs.io/app/settings/api-keys"],
@@ -73,14 +73,14 @@ CATALOG = {  # provider: name, where it runs (api, local or server), what to kno
              "llm": ("Your server", "server", "OpenAI chat API: vLLM, SGLang, llama.cpp."),
              "tts": ("Your server", "server", "OpenAI speech API, for example Kokoro-FastAPI.")},
 }  # fmt: skip
-GUIDE = "https://github.com/softcery/claude-code-voice-relay#llm-apps-on-this-computer"
+GUIDE = "https://github.com/HarishTeens/jarvis#llm-apps-on-this-computer"
 ABOUT = {  # the detail behind the info icon: what the operator installs and runs
     "ollama": "Install Ollama and pull a model that calls tools, for example with ollama pull. "
-    "Keep Ollama running. voice-relay talks to it on port 11434.",
+    "Keep Ollama running. Jarvis talks to it on port 11434.",
     "lmstudio": "Install LM Studio and download a model that calls tools. In the Developer tab, "
-    "load the model and start the server. voice-relay talks to it on port 1234.",
+    "load the model and start the server. Jarvis talks to it on port 1234.",
     "llamacpp": "Install llama.cpp and start llama-server with a model and --jinja, which "
-    "turns on tool calls. voice-relay talks to it on port 8080.",
+    "turns on tool calls. Jarvis talks to it on port 8080.",
 }
 OPENROUTER_MODELS = "https://openrouter.ai/api/v1/models"
 ELEVENLABS_VOICES = "https://api.elevenlabs.io/v2/voices?page_size=100"
@@ -147,9 +147,7 @@ def mount(app: FastAPI, *, token: str) -> None:
         """The languages a speech recognition provider takes, from its own source."""
         guard(request)
         env = settings.environment()
-        model = (
-            env.get("VOICE_RELAY_STT_MODEL", "") if env.get("VOICE_RELAY_STT") == provider else ""
-        )
+        model = env.get("JARVIS_STT_MODEL", "") if env.get("JARVIS_STT") == provider else ""
         key = env.get(KEYS.get(provider, ""), "")
         return JSONResponse(await speech_languages(provider, model=model, key=key))
 
@@ -162,9 +160,7 @@ def mount(app: FastAPI, *, token: str) -> None:
             raise HTTPException(400, "stage: expected stt, llm or tts")
         current = _load()
         key = KEYS.get(getattr(current, stage).provider, "-")
-        known = [
-            p for p in settings.problems() if p.startswith((f"VOICE_RELAY_{stage.upper()}", key))
-        ]
+        known = [p for p in settings.problems() if p.startswith((f"JARVIS_{stage.upper()}", key))]
         if known:  # no need to ask the provider what is already missing here
             return JSONResponse({"ok": False, "summary": "; ".join(known)})
         return JSONResponse(await checks.check(stage, current))
@@ -176,7 +172,7 @@ def mount(app: FastAPI, *, token: str) -> None:
         body = await request.json()
         url, key = str(body.get("url") or "").rstrip("/"), str(body.get("key") or "")
         if not key and body.get("stage") in ("stt", "llm", "tts"):  # the saved key of the stage
-            key = settings.environment().get(f"VOICE_RELAY_{body['stage'].upper()}_KEY", "")
+            key = settings.environment().get(f"JARVIS_{body['stage'].upper()}_KEY", "")
         try:
             async with httpx.AsyncClient(timeout=5) as client:
                 headers = {"authorization": f"Bearer {key}"} if key else {}
@@ -218,7 +214,7 @@ def mount(app: FastAPI, *, token: str) -> None:
         if provider not in engines.ENGINES or not isinstance(values, dict):
             raise HTTPException(400, "body: expected a local engine and an object of values")
         chosen = engines.ENGINES[provider]
-        env = {**settings.environment(), **values, f"VOICE_RELAY_{chosen.stage.upper()}": provider}
+        env = {**settings.environment(), **values, f"JARVIS_{chosen.stage.upper()}": provider}
         return JSONResponse(await asyncio.to_thread(_engine, chosen, env))
 
 

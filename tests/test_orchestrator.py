@@ -2,9 +2,9 @@ import asyncio
 
 import pytest
 
+from jarvis.workspace.hub import HubError
+from jarvis.workspace.orchestrator import CONTEXT_HEAD, TOOLS, Orchestrator, brief, transcript
 from test_workspace import finish, make
-from voice_relay.workspace.hub import HubError
-from voice_relay.workspace.orchestrator import CONTEXT_HEAD, TOOLS, Orchestrator, brief, transcript
 
 
 class FakeBrain:
@@ -392,7 +392,7 @@ async def test_levels_filter_progress_but_never_failures_and_only_the_operator_s
 
 
 def test_notify_levels_survive_a_restart(tmp_path):
-    from voice_relay.workspace.notify import Notify
+    from jarvis.workspace.notify import Notify
 
     path = tmp_path / "notify.json"
     first = Notify(print, path)

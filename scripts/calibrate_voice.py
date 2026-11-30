@@ -7,7 +7,7 @@
 #     "numpy",
 # ]
 # ///
-"""The terminal flow of voice calibration. The work is in voice_relay/calibration.py.
+"""The terminal flow of voice calibration. The work is in jarvis/calibration.py.
 
     uv run scripts/calibrate_voice.py            record 8 lines, then compare
     uv run scripts/calibrate_voice.py --full     record all the lines
@@ -27,15 +27,15 @@ from pathlib import Path
 
 import numpy as np
 
-# loaded by its path: this script has its own environment, without the voice-relay package
-_SOURCE = Path(__file__).resolve().parents[1] / "src" / "voice_relay" / "calibration.py"
+# loaded by its path: this script has its own environment, without the jarvis package
+_SOURCE = Path(__file__).resolve().parents[1] / "src" / "jarvis" / "calibration.py"
 _SPEC = importlib.util.spec_from_file_location("calibration", _SOURCE)
 assert _SPEC is not None and _SPEC.loader is not None
 calibration = importlib.util.module_from_spec(_SPEC)
 sys.modules[_SPEC.name] = calibration  # dataclasses look their module up there
 _SPEC.loader.exec_module(calibration)
 
-FOLDER = Path.home() / ".config" / "voice-relay" / "calibration"
+FOLDER = Path.home() / ".config" / "jarvis" / "calibration"
 WARM_UP_SECONDS = 3.0
 
 

@@ -32,5 +32,5 @@ body:
     id: log
     attributes:
       label: Log
-      description: The last lines of ~/.config/voice-relay/server.log. Remove keys and private paths first.
+      description: The last lines of ~/.config/jarvis/server.log. Remove keys and private paths first.
       render: text

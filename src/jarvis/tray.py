@@ -44,7 +44,7 @@ class Tray:
         )
         self._state: dict[str, Any] = {}
         self._icon = pystray.Icon(
-            "voice-relay", _image(_mode(self._state), muted=False), "Voice relay",
+            "jarvis", _image(_mode(self._state), muted=False), "Jarvis",
             menu=pystray.Menu(self._items),
         )  # fmt: skip
 
@@ -77,7 +77,7 @@ class Tray:
         mode = _mode(state)
         title = "muted" if state.get("muted") else TITLES[mode]
         self._icon.icon = _image(mode, muted=bool(state.get("muted")))
-        self._icon.title = f"Voice relay: {title}"
+        self._icon.title = f"Jarvis: {title}"
         self._icon.update_menu()
 
     def _items(self) -> Any:
@@ -104,13 +104,13 @@ class Tray:
             "Settings", lambda: self._post("/desktop/open", {"page": "settings"})
         )
         yield pystray.Menu.SEPARATOR
-        yield pystray.MenuItem("Quit voice relay", self._quit)
+        yield pystray.MenuItem("Quit Jarvis", self._quit)
 
     def _post(self, path: str, body: dict[str, Any]) -> None:
         try:
             self._client.post(path, json=body).raise_for_status()
         except httpx.HTTPError as error:
-            print(f"voice-relay tray: {path} failed: {error}", file=sys.stderr, flush=True)
+            print(f"jarvis tray: {path} failed: {error}", file=sys.stderr, flush=True)
 
     def _quit(self) -> None:
         self._post("/desktop/quit", {})

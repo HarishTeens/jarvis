@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="assets/banner.jpg" alt="voice-relay: talk to your Claude Code sessions, hands free" width="100%">
-</p>
+# Jarvis
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-8b87ff" alt="License: MIT"></a>
@@ -14,15 +12,9 @@
   Give tasks, hear the progress, stop and redirect the work, by voice, across several sessions at once.
 </p>
 
-<p align="center">
-  <a href="#watch-the-demo"><img src="assets/demo.webp" alt="Demo: the operator stops a running Claude Code task by voice and adds new requirements, and the voice agent confirms" width="100%"></a>
-  <br>
-  <a href="#watch-the-demo"><b>▶ Watch the 2-minute demo with sound</b></a> · real Claude Code sessions, nothing staged
-</p>
-
 ## What it does
 
-voice-relay is a voice agent that sits next to Claude Code. It hears you, sends your words to the right Claude Code session, and tells you what comes back. Claude Code does the work. The agent keeps you informed while your hands and eyes are busy.
+Jarvis is a voice agent that sits next to Claude Code. It hears you, sends your words to the right Claude Code session, and tells you what comes back. Claude Code does the work. The agent keeps you informed while your hands and eyes are busy.
 
 <table>
 <tr>
@@ -39,27 +31,53 @@ voice-relay is a voice agent that sits next to Claude Code. It hears you, sends 
 </tr>
 </table>
 
-## Watch the demo
+## The Jarvis workspace
 
-Two real Claude Code sessions, driven by voice in one take: resume a research session, open a new project, ask one while the other builds, stop and redirect, hear the result, approve the commit.
-
-https://github.com/user-attachments/assets/41eb6f14-9fd1-4697-80c8-9b30177bc1c0
-
-## Quick start
-
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first: the plugin runs its voice server with it. Then install the plugin:
+The workspace is a web app on your computer: you talk or type to Jarvis, and your Claude Code sessions are chat tabs. It is new, and it runs from a checkout of this repository, not yet from the installed plugin. It needs Node.js for the one build step.
 
 ```
-claude plugin marketplace add softcery/claude-code-voice-relay && claude plugin install voice-relay@softcery
+uv sync --extra whisper --extra kokoro
+uv sync --inexact --extra mlx      # Apple silicon only: faster, better speech recognition
+(cd ui && npm install && npm run build)
+uv run jarvis workspace            # then open http://127.0.0.1:7861/
 ```
 
-1. Run `/voice-relay` in Claude Code. The first run installs the voice server in about half a minute. The status line of Claude Code shows `voice-relay: connected as <folder>` when it is up.
+On Apple silicon, the GPU speech model is used once it is on disk; `uv run scripts/calibrate_voice.py` downloads it.
+
+| You can | How |
+| --- | --- |
+| Recall, open and start sessions | "What was I working on yesterday?" |
+| Send work, stop it, redirect it | Jarvis sends your words as you said them. |
+| Delete a session | Jarvis asks you to confirm. The transcript goes to a trash folder. |
+| Hear less or more | "Mute the scraper", "only tell me when things finish", "keep me posted". Approvals and failures always reach you. |
+| Draw together | A shared Excalidraw canvas. Jarvis can use the icons of your library. |
+| See what does not work as speech | A scratchpad for tables, code, diagrams and drawings. |
+| Choose your microphone and speaker | **Audio** in the left panel, with a level meter and tests. |
+| Check how well it hears you | `uv run scripts/calibrate_voice.py`: 8 lines to read aloud. |
+
+Workers start in Claude Code's auto mode, which decides many actions without asking you. Requests it does not decide appear as cards that you approve by clicking. Calls that your allow rules cover run with no card. Speech recognition and the voice run on this computer; what you say reaches Claude as text. Jarvis and the sessions use your Claude Code allowance, progress updates included. What works and what is still missing is in the [spec](docs/specs/jarvis.md).
+
+## Coming from voice-relay
+
+The first start of `jarvis` copies `~/.config/voice-relay/` to `~/.config/jarvis/`: settings, keys, boards, chat and recordings. `VOICE_RELAY_*` names in the copied `.env` become `JARVIS_*`. The old folder is not changed. Settings you set in your shell need the new names. Stop voice-relay before you start Jarvis, since both use the same ports. Logs are not copied.
+
+## Quick start: the voice plugin
+
+The plugin links Claude Code sessions in your terminal to a voice window.
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first: the plugin runs its voice server with it. This repository is private, so Git on your computer needs access to it. Installing from GitHub takes the default branch; to run the code of another branch, use `claude --plugin-dir .` in its checkout. To install:
+
+```
+claude plugin marketplace add HarishTeens/jarvis && claude plugin install jarvis@harishteens
+```
+
+1. Run `/jarvis` in Claude Code. The first run installs the voice server in about half a minute. The status line of Claude Code shows `jarvis: connected as <folder>` when it is up.
 2. A small voice window opens: an app window in Chrome or Edge, else a tab of your default browser. When the browser asks for the microphone, allow it.
 3. The window shows the three parts of the agent. Paste two keys: [ElevenLabs](https://elevenlabs.io/app/settings/api-keys) for speech and [OpenRouter](https://openrouter.ai/keys) for the agent model. Or pick **This computer** for engines that need no key; the window names the download size and asks first.
 4. Press **Test and start**. Each part gets real input and shows what it heard and how fast it answered.
 5. The agent says it is ready. Give your first task: "Tell Claude Code to list the files in this project."
 
-Next times, `/voice-relay` opens the window, and it connects by itself.
+Next times, `/jarvis` opens the window, and it connects by itself.
 
 ### Tips for hands-free work
 
@@ -83,7 +101,7 @@ Next times, `/voice-relay` opens the window, and it connects by itself.
 
 ## How it differs from `/voice`
 
-| | Built-in `/voice` | voice-relay |
+| | Built-in `/voice` | Jarvis |
 | --- | --- | --- |
 | What it is | Dictation into the prompt box | A voice agent that talks back |
 | Sessions | The one in front of you | Several at once, by project name |
@@ -101,51 +119,51 @@ Next times, `/voice-relay` opens the window, and it connects by itself.
 ## Usage
 
 ```
-/voice-relay           link this session, start the voice server, open the voice window
-/voice-relay settings  open all settings: providers, voices, prompt
-/voice-relay off       unlink this session
-/voice-relay quit      stop the voice server for all sessions
+/jarvis           link this session, start the voice server, open the voice window
+/jarvis settings  open all settings: providers, voices, prompt
+/jarvis off       unlink this session
+/jarvis quit      stop the voice server for all sessions
 ```
 
 Next times, the voice window connects by itself and shows the linked sessions, what each one does, and the conversation. Tap the microphone to mute. The gear opens the three parts again. If the window does not open by itself, open http://127.0.0.1:7860/voice.
 
 ### Several sessions
 
-Run `/voice-relay` in each session you want to talk to. Each session links under its folder name, for example `shop` and `api`. Name the session when you speak: "in api, run the tests". With one session linked, no name is needed. If the agent cannot tell which session you mean, it asks.
+Run `/jarvis` in each session you want to talk to. Each session links under its folder name, for example `shop` and `api`. Name the session when you speak: "in api, run the tests". With one session linked, no name is needed. If the agent cannot tell which session you mean, it asks.
 
 Say "open a new session in api" and the agent opens a terminal window with Claude Code in that folder. It asks first only when the folder is unclear. The new session links by itself, and a task you gave goes to it. Say "pull up the research session" to continue the last conversation in that folder instead.
 
-- The agent looks for the folder in the projects folder from the settings page (`VOICE_RELAY_PROJECTS`), and next to the linked sessions.
+- The agent looks for the folder in the projects folder from the settings page (`JARVIS_PROJECTS`), and next to the linked sessions.
 - The terminal is Terminal (or your handler for `.command` files) on macOS, a console window on Windows, and `x-terminal-emulator`, GNOME Terminal, Konsole or xterm on Linux.
-- On macOS and Linux, set `VOICE_RELAY_TERMINAL` to use another terminal: a command that runs its last argument with `sh -c`, for example `kitty` or `wezterm start --`.
+- On macOS and Linux, set `JARVIS_TERMINAL` to use another terminal: a command that runs its last argument with `sh -c`, for example `kitty` or `wezterm start --`.
 
-The voice server runs on its own, so closing the session that started it does not stop it. It stops after 10 minutes with no linked session and no voice window, or on `/voice-relay quit`.
+The voice server runs on its own, so closing the session that started it does not stop it. It stops after 10 minutes with no linked session and no voice window, or on `/jarvis quit`.
 
 ### Tray
 
-The server shows an icon in the system tray (the macOS menu bar). Its colour gives the state: grey with no voice window, green listening, blue Claude Code working, orange Claude Code waiting for your approval, red settings to fix. The menu lists the linked sessions and has Open voice window, Mute microphone, Settings and Quit. Set `VOICE_RELAY_TRAY=off` to run without it. On Linux, the icon needs a desktop with tray support.
+The server shows an icon in the system tray (the macOS menu bar). Its colour gives the state: grey with no voice window, green listening, blue Claude Code working, orange Claude Code waiting for your approval, red settings to fix. The menu lists the linked sessions and has Open voice window, Mute microphone, Settings and Quit. Set `JARVIS_TRAY=off` to run without it. On Linux, the icon needs a desktop with tray support.
 
 ### Troubleshooting
 
 | Symptom | What to do |
 | --- | --- |
-| No window opens | Open http://127.0.0.1:7860/voice. If it does not load, read `~/.config/voice-relay/start.log`. |
-| `/voice-relay` reports that `uv` is missing | Install uv, then restart Claude Code so it finds uv on the `PATH`. |
+| No window opens | Open http://127.0.0.1:7860/voice. If it does not load, read `~/.config/jarvis/start.log`. |
+| `/jarvis` reports that `uv` is missing | Install uv, then restart Claude Code so it finds uv on the `PATH`. |
 | The agent interrupts itself or answers its own words | Wear headphones. |
-| "No Claude Code session is listening" | Run `/voice-relay` in that session. The status line shows `connected as <folder>`. |
+| "No Claude Code session is listening" | Run `/jarvis` in that session. The status line shows `connected as <folder>`. |
 | A new session opened by voice does not link | Confirm the folder trust question in its terminal. |
 | Claude Code stops and the agent says it waits for you | A permission prompt waits at the screen. Answer it there, or use accept-edits mode. |
 | The agent mishears names | Pick an API for speech recognition; local engines know fewer names. Rename a folder to a word that is easy to say. |
 | Answers are slow | **Test and start** shows the time of each part. The slowest part is the one to change. |
-| Silence after `/reload-plugins` | Run `/voice-relay` again. |
-| Something else | Read `server.log` in `~/.config/voice-relay/`, and open an issue with its last lines. |
+| Silence after `/reload-plugins` | Run `/jarvis` again. |
+| Something else | Read `server.log` in `~/.config/jarvis/`, and open an issue with its last lines. |
 
 ### Uninstall
 
-1. Run `/voice-relay quit` to stop the voice server.
+1. Run `/jarvis quit` to stop the voice server.
 2. On the settings page, under **On this computer**, remove the local engines you installed. This deletes their models and packages.
-3. Run `claude plugin uninstall voice-relay@softcery`, then `claude plugin marketplace remove softcery`.
-4. Delete `~/.config/voice-relay/`: your settings, keys, rules and logs.
+3. Run `claude plugin uninstall jarvis@harishteens`, then `claude plugin marketplace remove harishteens`.
+4. Delete `~/.config/jarvis/`: your settings, keys, rules and logs.
 
 ## Where each part runs
 
@@ -160,28 +178,28 @@ The agent has three parts: speech recognition, the agent model and the voice. Pi
 
 The agent model only runs the conversation; Claude Code does the work. Pick a fast model with reliable tool calling. Claude Code itself is billed as usual.
 
-The settings page lists the voices of the provider with samples and the OpenRouter models with prices. Changes apply when you save: the voice window reconnects with them, with no restart. The page uses [Web Awesome](https://webawesome.com) components from jsDelivr, so it needs internet access. It writes `~/.config/voice-relay/.env` (mode 600). You can edit that file instead; a variable in the shell environment overrides it.
+The settings page lists the voices of the provider with samples and the OpenRouter models with prices. Changes apply when you save: the voice window reconnects with them, with no restart. The page uses [Web Awesome](https://webawesome.com) components from jsDelivr, so it needs internet access. It writes `~/.config/jarvis/.env` (mode 600). You can edit that file instead; a variable in the shell environment overrides it.
 
 <details>
 <summary><b>All settings</b></summary>
 
 | | Variable | Values | Default |
 | --- | --- | --- | --- |
-| Speech-to-text | `VOICE_RELAY_STT` | `elevenlabs` `deepgram` `assemblyai` `cartesia` `openai` `moonshine` `whisper` `compatible` | `elevenlabs` |
-| STT language | `VOICE_RELAY_STT_LANGUAGE` | provider language code, for example `uk`, `multi` | provider default |
-| STT model | `VOICE_RELAY_STT_MODEL` | provider model name; for `whisper` the size: `tiny` `base` `small` `medium` `large-v3-turbo` `large-v3` | provider default, `small` for `whisper` |
-| LLM | `VOICE_RELAY_LLM` | `openrouter` `openai` `anthropic` `google` `groq` `ollama` `lmstudio` `llamacpp` `compatible` | `openrouter` |
-| LLM model | `VOICE_RELAY_LLM_MODEL` | provider model name | Claude Haiku 5.5 on OpenRouter and Anthropic, `gpt-6-luna` on OpenAI, `gemini-3.6-flash` on Google, `openai/gpt-oss-120b` on Groq |
-| Text-to-speech | `VOICE_RELAY_TTS` | `elevenlabs` `cartesia` `openai` `deepgram` `kokoro` `piper` `pocket` `compatible` | `elevenlabs` |
-| Voice | `VOICE_RELAY_TTS_VOICE` | provider voice id | provider default |
-| Speech speed | `VOICE_RELAY_TTS_SPEED` | `0.7` to `1.2` | `1.0` |
-| Progress interval | `VOICE_RELAY_NARRATION_SECONDS` | `10` to `300` | `30` |
-| Projects folder | `VOICE_RELAY_PROJECTS` | a folder with your projects | none |
-| Terminal | `VOICE_RELAY_TERMINAL` | a terminal command, macOS and Linux | the system terminal |
+| Speech-to-text | `JARVIS_STT` | `elevenlabs` `deepgram` `assemblyai` `cartesia` `openai` `moonshine` `whisper` `compatible` | `elevenlabs` |
+| STT language | `JARVIS_STT_LANGUAGE` | provider language code, for example `uk`, `multi` | provider default |
+| STT model | `JARVIS_STT_MODEL` | provider model name; for `whisper` the size: `tiny` `base` `small` `medium` `large-v3-turbo` `large-v3` | provider default, `small` for `whisper` |
+| LLM | `JARVIS_LLM` | `openrouter` `openai` `anthropic` `google` `groq` `ollama` `lmstudio` `llamacpp` `compatible` | `openrouter` |
+| LLM model | `JARVIS_LLM_MODEL` | provider model name | Claude Haiku 5.5 on OpenRouter and Anthropic, `gpt-6-luna` on OpenAI, `gemini-3.6-flash` on Google, `openai/gpt-oss-120b` on Groq |
+| Text-to-speech | `JARVIS_TTS` | `elevenlabs` `cartesia` `openai` `deepgram` `kokoro` `piper` `pocket` `compatible` | `elevenlabs` |
+| Voice | `JARVIS_TTS_VOICE` | provider voice id | provider default |
+| Speech speed | `JARVIS_TTS_SPEED` | `0.7` to `1.2` | `1.0` |
+| Progress interval | `JARVIS_NARRATION_SECONDS` | `10` to `300` | `30` |
+| Projects folder | `JARVIS_PROJECTS` | a folder with your projects | none |
+| Terminal | `JARVIS_TERMINAL` | a terminal command, macOS and Linux | the system terminal |
 
 Keys: `ASSEMBLYAI_API_KEY`, `DEEPGRAM_API_KEY`, `CARTESIA_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, `GROQ_API_KEY`, `ELEVENLABS_API_KEY`. Shell environment variables work too.
 
-`VOICE_RELAY_LLM_BODY` is merged into each request, for example `{"chat_template_kwargs": {"enable_thinking": false}}`. For Claude models on OpenRouter, reasoning is off, since a spoken reply cannot wait for it; set `{"reasoning": {"enabled": true}}` to turn it on. Other models keep their own default.
+`JARVIS_LLM_BODY` is merged into each request, for example `{"chat_template_kwargs": {"enable_thinking": false}}`. For Claude models on OpenRouter, reasoning is off, since a spoken reply cannot wait for it; set `{"reasoning": {"enabled": true}}` to turn it on. Other models keep their own default.
 
 </details>
 
@@ -214,13 +232,13 @@ The language list of each speech-to-text provider comes from the provider itself
 
 The agent model can run in an app on this computer. The plugin does not install the app: install it, download a model, and keep it running.
 
-| App | `VOICE_RELAY_LLM` | Address | Steps |
+| App | `JARVIS_LLM` | Address | Steps |
 | --- | --- | --- | --- |
 | [Ollama](https://ollama.com/download) | `ollama` | `localhost:11434` | Install Ollama. Run `ollama pull <model>`. Start Ollama with `OLLAMA_CONTEXT_LENGTH=32768`, since its default context is short. |
 | [LM Studio](https://lmstudio.ai) | `lmstudio` | `localhost:1234` | Install LM Studio. Download a model. In the Developer tab, load the model and start the server. |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) | `llamacpp` | `localhost:8080` | Install llama.cpp. Run `llama-server -m <model.gguf> --jinja`. `--jinja` turns on tool calls. |
 
-Then pick **This computer** for the agent model and the app. The voice window lists the models the app serves. Set `VOICE_RELAY_LLM_MODEL` when you edit the config file instead.
+Then pick **This computer** for the agent model and the app. The voice window lists the models the app serves. Set `JARVIS_LLM_MODEL` when you edit the config file instead.
 
 Pick a model that calls tools reliably; the **Test** button checks it. For an app on another computer or port, pick **Your server** and give its address.
 
@@ -233,14 +251,14 @@ Each part can run on a server you run: at home, in an office cluster, or on a re
 
 | Part | `compatible` needs | Server examples |
 | --- | --- | --- |
-| Speech-to-text | `VOICE_RELAY_STT_URL`, `VOICE_RELAY_STT_MODEL`, optional `VOICE_RELAY_STT_KEY` | Whisper servers on `/v1/audio/transcriptions`, for example speaches or vLLM |
-| LLM | `VOICE_RELAY_LLM_URL`, `VOICE_RELAY_LLM_MODEL`, optional `VOICE_RELAY_LLM_KEY` | vLLM, SGLang, llama.cpp, LM Studio, TGI |
-| Text-to-speech | `VOICE_RELAY_TTS_URL`, `VOICE_RELAY_TTS_MODEL`, `VOICE_RELAY_TTS_VOICE`, optional `VOICE_RELAY_TTS_KEY` | servers on `/v1/audio/speech` with `pcm` output, for example Kokoro-FastAPI |
+| Speech-to-text | `JARVIS_STT_URL`, `JARVIS_STT_MODEL`, optional `JARVIS_STT_KEY` | Whisper servers on `/v1/audio/transcriptions`, for example speaches or vLLM |
+| LLM | `JARVIS_LLM_URL`, `JARVIS_LLM_MODEL`, optional `JARVIS_LLM_KEY` | vLLM, SGLang, llama.cpp, LM Studio, TGI |
+| Text-to-speech | `JARVIS_TTS_URL`, `JARVIS_TTS_MODEL`, `JARVIS_TTS_VOICE`, optional `JARVIS_TTS_KEY` | servers on `/v1/audio/speech` with `pcm` output, for example Kokoro-FastAPI |
 
 ```
-VOICE_RELAY_LLM=compatible
-VOICE_RELAY_LLM_URL=http://gpu-box:8000/v1
-VOICE_RELAY_LLM_MODEL=qwen3.6-35b-a3b
+JARVIS_LLM=compatible
+JARVIS_LLM_URL=http://gpu-box:8000/v1
+JARVIS_LLM_MODEL=qwen3.6-35b-a3b
 ```
 
 What the LLM server needs:
@@ -255,10 +273,10 @@ The **Test** button checks all three: it sends three typical commands to the mod
 
 ## Your rules and prompt
 
-Two Markdown files in `~/.config/voice-relay/` change what the agent is told. Edit them in any editor or in the Behaviour section of the settings page.
+Two Markdown files in `~/.config/jarvis/` change what the agent is told. Edit them in any editor or in the Behaviour section of the settings page.
 
 - `rules.md`: your rules, appended to the prompt. For example: "Call me Alex. Never send a push without asking twice."
-- `prompt.md`: your copy of the [built-in prompt](src/voice_relay/prompts/system.md), used in its place. The built-in prompt is tuned for Claude Haiku; adjust your copy when you pick another model. When an update changes the built-in prompt, the settings page says your copy is older. Delete the file, or press Reset, to go back to the built-in prompt.
+- `prompt.md`: your copy of the [built-in prompt](src/jarvis/prompts/system.md), used in its place. The built-in prompt is tuned for Claude Haiku; adjust your copy when you pick another model. When an update changes the built-in prompt, the settings page says your copy is older. Delete the file, or press Reset, to go back to the built-in prompt.
 
 ## How it works
 
@@ -270,8 +288,8 @@ voice window ── WebRTC ── voice server (pipecat) ───┤
 
 - The plugin contains a Claude Code [mod](https://code.claude.com/docs/en/plugins/mods/overview) and a [pipecat](https://github.com/pipecat-ai/pipecat) voice server.
 - The voice LLM has three tools: `send_task`, `abort` with optional new instructions, and `open_session`. The mod in each linked session long-polls the server and submits each task to Claude Code as your prompt.
-- `/voice-relay` runs `voice-relay start`, which starts the server as a detached process and exits once it answers.
-- The mod reports each tool-calling step and each final answer back. Progress is spoken at most every 30 s (`VOICE_RELAY_NARRATION_SECONDS`), only in a pause, and never over you.
+- `/jarvis` runs `jarvis start`, which starts the server as a detached process and exits once it answers.
+- The mod reports each tool-calling step and each final answer back. Progress is spoken at most every 30 s (`JARVIS_NARRATION_SECONDS`), only in a pause, and never over you.
 - On connect, each mod sends the newest part of its visible session history, about 6k tokens, so the agent has context.
 - Context is append-only, so LLM servers can reuse their prompt cache. Claude models on OpenRouter get explicit cache points.
 - Past 40k tokens, the older messages are summarized and the newest 12 are kept.
@@ -280,9 +298,9 @@ Security:
 
 - The server listens on 127.0.0.1 only.
 - It refuses each request whose `Origin` or `Host` is not the server itself, so a website open in your browser cannot reach the voice agent, and DNS rebinding fails.
-- The mod and tray routes require the token in `~/.config/voice-relay/token` (mode 600). The page API requires the token the pages carry.
+- The mod and tray routes require the token in `~/.config/jarvis/token` (mode 600). The page API requires the token the pages carry.
 
-Logs: `server.log`, `start.log` and `tray.log` in `~/.config/voice-relay/`.
+Logs: `server.log`, `start.log` and `tray.log` in `~/.config/jarvis/`.
 
 ### What leaves your computer
 
@@ -291,15 +309,15 @@ Logs: `server.log`, `start.log` and `tray.log` in `~/.config/voice-relay/`.
 | Your voice | The speech recognition provider you pick. With a local engine, nowhere. |
 | Your words, Claude Code's progress lines and answers, about 6k tokens of each session's visible history | The agent model provider you pick. With a local app or your server, nowhere else. |
 | The agent's replies | The voice provider you pick. With a local engine, nowhere. |
-| Your code and files | Nowhere through voice-relay. Claude Code works as it always does. |
+| Your code and files | Nowhere through jarvis. Claude Code works as it always does. |
 
-Keys stay in `~/.config/voice-relay/.env` and go only to their own provider.
+Keys stay in `~/.config/jarvis/.env` and go only to their own provider.
 
 ## FAQ
 
-**How is this different from `/voice`?** `/voice` dictates into the prompt box. voice-relay is an agent that talks back, works with several sessions and does not wait for Claude Code to finish.
+**How is this different from `/voice`?** `/voice` dictates into the prompt box. Jarvis is an agent that talks back, works with several sessions and does not wait for Claude Code to finish.
 
-**What does it cost?** voice-relay is free. You pay your providers for the speech minutes, tokens and characters of the models you pick. With engines on this computer, the voice part costs nothing.
+**What does it cost?** Jarvis is free. You pay your providers for the speech minutes, tokens and characters of the models you pick. With engines on this computer, the voice part costs nothing.
 
 **Can the agent approve actions?** No. Permission prompts stay at the screen, for you.
 
@@ -313,14 +331,16 @@ Keys stay in `~/.config/voice-relay/.env` and go only to their own provider.
 - The agent cannot answer permission prompts. Use auto mode or allow rules for hands-free work.
 - The voice agent is an LLM: now and then it asks an extra question or words a reply oddly. Hard-to-undo steps get a read-back first.
 - Mods are an early-access Claude Code API and can change.
-- Run `/voice-relay` again after `/reload-plugins`.
+- Run `/jarvis` again after `/reload-plugins`.
 
 ## Development
 
 ```
 uv sync
 uv run pytest
-uv run ruff check src tests
+uv run ruff check src tests scripts
+uv run ruff format --check src tests scripts
+(cd ui && npm run build)
 claude plugin test .
 claude plugin validate .
 claude --plugin-dir .      # load the mod from this checkout
@@ -336,4 +356,4 @@ Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBU
 
 ---
 
-voice-relay is made by [Softcery](https://softcery.com). We build voice AI agents for products: low latency, natural turn-taking, self-hosted stacks.
+Jarvis is maintained by [HarishTeens](https://github.com/HarishTeens). It is based on [voice-relay](https://github.com/softcery/claude-code-voice-relay) by [Softcery](https://softcery.com), used under the MIT license.

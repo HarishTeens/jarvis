@@ -49,9 +49,9 @@ DEFAULTS = {
     "kokoro": "af_heart",
 }
 CHOSEN_BY = {
-    "whisper": "VOICE_RELAY_STT_MODEL",
-    "piper": "VOICE_RELAY_TTS_VOICE",
-    "pocket": "VOICE_RELAY_TTS_VOICE",
+    "whisper": "JARVIS_STT_MODEL",
+    "piper": "JARVIS_TTS_VOICE",
+    "pocket": "JARVIS_TTS_VOICE",
 }
 LOW_MEMORY_GB = 8
 LOW_CORES = 4
@@ -84,10 +84,10 @@ ENGINES = {
 def variant(provider: str, env: Mapping[str, str]) -> str:
     """The model or voice of the engine that the settings ask for, or its default."""
     if provider == "moonshine":
-        return _base(env.get("VOICE_RELAY_STT_LANGUAGE", ""))
+        return _base(env.get("JARVIS_STT_LANGUAGE", ""))
     field = CHOSEN_BY.get(provider, "")
-    stage = field.split("_")[2] if field else ""
-    own = env.get(f"VOICE_RELAY_{stage}") == provider  # a voice of another provider
+    stage = field.split("_")[1] if field else ""
+    own = env.get(f"JARVIS_{stage}") == provider  # a voice of another provider
     return (own and env.get(field)) or DEFAULTS[provider]
 
 
@@ -350,7 +350,7 @@ def _piper_mb(row: Mapping[str, Any]) -> int:
 
 
 def _marker(provider: str, chosen: str) -> Path:
-    return CACHE / "pipecat" / "voice-relay" / f"{provider}-{chosen}.ready"
+    return CACHE / "pipecat" / "jarvis" / f"{provider}-{chosen}.ready"
 
 
 def _base(language: str) -> str:

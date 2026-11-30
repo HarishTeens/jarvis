@@ -51,7 +51,7 @@ class VoiceError(Exception):
 def service(stage: str, env: Mapping[str, str]) -> settings.Service:
     """The speech service of a stage. Only engines on this computer: the saved choice if it
     is one, else Whisper or Kokoro. Audio never leaves the computer."""
-    name = f"VOICE_RELAY_{stage.upper()}"
+    name = f"JARVIS_{stage.upper()}"
     chosen = env.get(name, "")
     own = chosen in LOCAL[stage]
     provider = chosen if own else LOCAL[stage][0]
@@ -74,7 +74,7 @@ def check(env: Mapping[str, str]) -> None:
         if not engines.ready(provider, engines.variant(provider, env)):
             raise VoiceError(
                 f"The {provider} engine or its model is missing. For the defaults run `{INSTALL}`; "
-                "models download from the settings page of voice-relay."
+                "models download from the settings page of jarvis."
             )
 
 

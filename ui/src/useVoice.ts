@@ -113,7 +113,7 @@ export function useVoice({ settings, refresh }: AudioControls) {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          'x-voice-workspace': document.querySelector<HTMLMetaElement>('meta[name=token]')?.content ?? '',
+          'x-jarvis': document.querySelector<HTMLMetaElement>('meta[name=token]')?.content ?? '',
         },
         body: JSON.stringify({ sdp: pc.localDescription!.sdp, type: pc.localDescription!.type }),
       })

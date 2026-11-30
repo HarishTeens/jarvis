@@ -67,7 +67,7 @@ def mount(
 
     @app.get("/claude/health")
     async def health() -> Response:
-        return JSONResponse({"service": "voice-relay", "problems": settings.problems()})
+        return JSONResponse({"service": "jarvis", "problems": settings.problems()})
 
     @app.post("/claude/link")
     async def link(request: Request) -> Response:
