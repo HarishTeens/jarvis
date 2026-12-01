@@ -52,6 +52,10 @@ RECAP_LINES = 40  # of the saved chat, for an agent that starts with no memory o
 RECAP_CHARS = 500  # for each line
 FROM_JARVIS = "(The operator's request, written out by Jarvis from what they said.)"
 MESSAGE_CHARS = 4000  # of a request to a session
+SAID_MORE = (
+    "They have said more since. End your turn now and say nothing: their new message comes "
+    "next. Then take both together, and do what is still to be done."
+)
 NOTES_SENT = 5  # with one request
 NOTES_LINE = "From the operator's notes, which they asked to have sent. Read:"
 
@@ -162,6 +166,8 @@ class Orchestrator:
         self._words: dict[str, str] = {}  # utterance id: the operator's words
         self.notes = Notes()  # what the open pages hold of the browser's notes
         self._before: dict[str, str] = {}  # utterance id: what the agent said before it
+        self._answering: list[str] = []  # the messages that the turn that runs now answers
+        self._missed: list[str] = []  # messages whose answer the operator did not hear
         self._lately: list[str] = []  # the lines said since the operator last spoke
         self._sent: set[tuple[str, str]] = set()  # (utterance id, session id)
         self._count = 0
@@ -186,6 +192,11 @@ class Orchestrator:
         self._words[uid] = text
         self._before[uid], self._lately = "\n".join(self._lately), []
         self._operator.append(uid)
+        if self._answering:  # before the turn for an earlier message ended
+            self._missed += [each for each in self._answering if each not in self._missed]
+        if self.voice is not None:
+            # what was to be said is about an older message
+            await self.voice.took_message()
         line_id = str(uuid.uuid4())
         self._unheard.add(line_id)
         await self._note("operator", text, line_id)
@@ -287,8 +298,17 @@ class Orchestrator:
                     self.voice.say("The agent failed. Check the screen.")
                 await self._reset_brain()
             finally:
-                self._by_operator = False
+                self._by_operator, self._answering = False, []
                 await self._set_busy(False)
+
+    def _overtaken(self) -> bool:
+        """True when a message of the operator waits: this turn answers an older state."""
+        return bool(self._operator)
+
+    def _not_overtaken(self, what: str) -> None:
+        """For what is hard to take back: it may be what the newer message changes."""
+        if self._overtaken():
+            raise HubError(f"Not {what}: {SAID_MORE}")
 
     def _next(self) -> tuple[str, bool]:
         """The operator goes first and alone; events that wait are merged into one message."""
@@ -298,7 +318,16 @@ class Orchestrator:
             self._typed = []
         if self._operator:
             ids, self._operator = self._operator, []
+            self._answering = ids
             self._unheard.clear()
+            if self._missed:
+                earlier, self._missed = ", ".join(self._missed), []
+                parts.append(
+                    f"(They said more before you were done with {earlier}, so they heard no "
+                    "answer to it. Take the messages together; where they differ, the later "
+                    "one counts. What the earlier one asked and you have not done is still "
+                    "to do, unless the later one changes it.)"
+                )
             parts += [f'<operator id="{uid}">{self._words[uid]}</operator>' for uid in ids]
             return "\n\n".join(parts), True
         events, self._events = self._events, []
@@ -433,6 +462,7 @@ class Orchestrator:
     ) -> str:
         """Sends a session the operator's request, in the agent's clear words."""
         self._operator_only()
+        self._not_overtaken("sent")
         recent = list(self._words)[-RECENT_UTTERANCES:]
         if not utterance_ids or any(uid not in recent for uid in utterance_ids):
             raise HubError(f"utterance_ids: expected one or more of {', '.join(recent)}.")
@@ -456,6 +486,7 @@ class Orchestrator:
         if notes:
             paths = [str(await asyncio.to_thread(self.notes.write, note)) for note in notes]
             message = "\n".join([message, "", NOTES_LINE, *paths])
+        self._not_overtaken("sent")  # they may have spoken while the session opened
         # the tab shows the whole message, so the operator sees what was written for them
         await self.hub.send(session_id, f"{message}\n\n{FROM_JARVIS}")
         self._sent.update((uid, session_id) for uid in ids)
@@ -511,6 +542,7 @@ class Orchestrator:
         """Closes a tab and keeps its session. A tab at work takes two operator turns,
         since closing it stops the work and speech is often misheard."""
         self._operator_only()
+        self._not_overtaken("closed")
         tab = self.hub.tabs.get(session_id)
         if tab is None:
             raise HubError("That tab is not open.")
@@ -537,6 +569,7 @@ class Orchestrator:
     async def delete_session(self, session_id: str) -> str:
         """Takes two operator turns: speech is often misheard, so one never deletes."""
         self._operator_only()
+        self._not_overtaken("deleted")
         tab = self.hub.tabs.get(session_id)
         name = tab.title if tab else await asyncio.to_thread(history.title, session_id)
         if self._doomed != (session_id, self._turn - 1):
@@ -732,12 +765,17 @@ class Orchestrator:
         """A confirmation from the server: it says only what happened, whatever the model says."""
         self._spoke = True
         await self._note("status", text)
-        if self.voice:
+        if self.voice and not self._overtaken():
             self.voice.say(text, epoch=self._epoch, reply=self._by_operator)
 
     async def say(self, text: str, tab: str = "") -> str:
         if tab and tab not in self.hub.tabs:
             raise HubError("tab: that session is not open. Call open_tab first.")
+        if self._overtaken():
+            self._spoke = True  # nor is the turn's plain text said in its place
+            if not self._by_operator:
+                await self._note("agent", text)  # news is not lost: it stays on screen
+            return f"Not said. {SAID_MORE}"
         if not self._said_line:
             took = time.monotonic() - self._asked
             logger.info("agent: Claude's first line was ready after {:.1f}s", took)

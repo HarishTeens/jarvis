@@ -59,6 +59,7 @@ class Speech:
     ) -> None:
         self.epoch = 0  # grows when the operator talks over the voice
         self._speak, self._focus = speak, focus
+        self.cut: Callable[[], Awaitable[None]] | None = None  # set by the voice: stops audio
         self._queue: deque[tuple[str, str, bool]] = deque()
         self._quiet = asyncio.Event()  # the operator is not talking
         self._quiet.set()
@@ -78,6 +79,17 @@ class Speech:
         if self._task is None or self._task.done():
             self._task = asyncio.create_task(self._run())
         return True
+
+    async def took_message(self) -> None:
+        """A new message of the operator: whatever was to be said is about an older one, so
+        it is dropped, also what plays now."""
+        self.epoch += 1
+        self._queue.clear()
+        if self._playing:
+            self._started.set()
+            self._ended.set()
+            if self.cut:
+                await self.cut()
 
     def operator_started(self) -> None:
         if self._playing or self._queue:

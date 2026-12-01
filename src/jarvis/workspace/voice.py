@@ -17,6 +17,7 @@ from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
     Frame,
+    InterruptionFrame,
     TTSSpeakFrame,
     UserStartedSpeakingFrame,
     UserStoppedSpeakingFrame,
@@ -231,6 +232,11 @@ class Voice:
                 await worker.queue_frame(TTSSpeakFrame(text, append_to_context=False))
 
             speech = watcher.speech = Speech(speak, self._hub.focus)
+
+            async def cut() -> None:
+                await watcher.push_frame(InterruptionFrame())  # the voice and the speaker only
+
+            speech.cut = cut
 
             @user.event_handler("on_user_turn_stopped")
             async def _on_operator(aggregator: Any, strategy: Any, message: Any) -> None:

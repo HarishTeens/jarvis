@@ -268,6 +268,11 @@ def test_a_long_title_is_cut_for_speech():
 class FakeSpeech:
     def __init__(self):
         self.epoch, self.lines, self.replies = 0, [], []
+        self.taken = 0
+
+    async def took_message(self):
+        self.taken += 1
+        self.epoch += 1
 
     def say(self, text, tab="", epoch=None, reply=False):
         if epoch is not None and epoch != self.epoch:

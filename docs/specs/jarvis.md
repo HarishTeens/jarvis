@@ -389,6 +389,10 @@ gets it: "slash" and "dash" become / and -, number words become digits (numbers 
 after another make one), and a word of the operator's that is 2 to 6 capitals is a ticket
 prefix. A lone "one", ordinals, "slash command" and a sign word after an article stay.
 
+**A newer message.** With voice on, a new message cuts what was queued or playing. A turn that runs
+while a newer message waits says nothing aloud, and its sends, closes and deletes are
+refused; a stop is not. The next turn is told to take the messages together.
+
 **Speaker match test (log only).** `uv run scripts/voice_match.py` makes a voice profile from
 the calibration recordings in `~/.config/jarvis/speaker/`. While it is there, the log gives
 for each transcribed clip how closely the voice matches, and how long the clip is. Nothing is
