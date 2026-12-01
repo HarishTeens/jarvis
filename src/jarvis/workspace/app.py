@@ -115,6 +115,8 @@ async def command(hub: Hub, agent: Orchestrator, data: dict[str, Any], reply: An
             agent.boards.result(str(data["request_id"]), data)
         case "canvas_gone":
             agent.boards.drop(reply)
+        case "notes_sync":
+            agent.notes.keep(reply, data.get("notes"))
         case "words_list" | "words_save" | "words_remove" | "words_take" as kind:
             request = str(data.get("request") or "")
             vocabulary = agent.vocabulary
@@ -232,6 +234,7 @@ def create(hub: Hub, agent: Orchestrator, *, token: str, port: int) -> FastAPI:
         finally:
             hub.drop(reply)
             agent.boards.drop(reply)
+            agent.notes.drop(reply)
 
     return app
 

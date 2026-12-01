@@ -8,6 +8,7 @@ import { Sidebar } from './Sidebar'
 import { Tabs } from './Tabs'
 import { Alerts } from './todos/Alerts'
 import { SideTodos } from './todos/SideTodos'
+import { useSharedNotes } from './notes/useSharedNotes'
 import './style.css'
 import { useServer } from './useServer'
 
@@ -34,6 +35,7 @@ function App() {
   const [beside, setBeside] = useState(false) // the to-dos beside a chat: closed until asked for
   // the present names of the sessions, for their notes and to-dos
   const titles = new Map([...(state.sessions ?? []), ...state.tabs].map(s => [s.id, s.title]))
+  useSharedNotes(online, titles, send) // so that Jarvis can read them and send them on
   const showChat = () => {
     setCanvas(false)
     setNotes(false)

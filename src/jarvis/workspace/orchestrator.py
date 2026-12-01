@@ -32,6 +32,7 @@ from .. import settings, terminal
 from . import browser, files, history, relay
 from .board import SHEET, Boards
 from .hub import QUESTION, Hub, HubError
+from .notes import Notes
 from .notify import EVERY, LEVELS, Notify
 from .scratch import KINDS, TABLE, Scratch
 from .speech import Speech
@@ -51,6 +52,8 @@ RECAP_LINES = 40  # of the saved chat, for an agent that starts with no memory o
 RECAP_CHARS = 500  # for each line
 FROM_JARVIS = "(The operator's request, written out by Jarvis from what they said.)"
 MESSAGE_CHARS = 4000  # of a request to a session
+NOTES_SENT = 5  # with one request
+NOTES_LINE = "From the operator's notes, which they asked to have sent. Read:"
 
 
 class Brain(Protocol):
@@ -157,6 +160,7 @@ class Orchestrator:
         self._make_brain = brain
         self._brain: Brain | None = None
         self._words: dict[str, str] = {}  # utterance id: the operator's words
+        self.notes = Notes()  # what the open pages hold of the browser's notes
         self._before: dict[str, str] = {}  # utterance id: what the agent said before it
         self._lately: list[str] = []  # the lines said since the operator last spoke
         self._sent: set[tuple[str, str]] = set()  # (utterance id, session id)
@@ -334,6 +338,7 @@ class Orchestrator:
 
     async def close(self) -> None:
         self.notify.close()
+        self.notes.close()  # the files of notes that were sent
         if self._worker is not None:
             self._worker.cancel()
         await self._reset_brain()
@@ -416,7 +421,13 @@ class Orchestrator:
         await self.hub.focus(tab.id)
         return f"New session {tab.id} in {tab.cwd}. It starts with the first send."
 
-    async def send(self, session_id: str, utterance_ids: list[str], message: str) -> str:
+    async def send(
+        self,
+        session_id: str,
+        utterance_ids: list[str],
+        message: str,
+        note_ids: list[str] | None = None,
+    ) -> str:
         """Sends a session the operator's request, in the agent's clear words."""
         self._operator_only()
         recent = list(self._words)[-RECENT_UTTERANCES:]
@@ -432,15 +443,23 @@ class Orchestrator:
         agreed_to = [self._before.get(uid, "") for uid in ids if relay.agrees(self._words[uid])]
         if reason := relay.problem(message, said, agreed_to):
             raise HubError(f"Not sent. {reason}")
+        wanted = list(dict.fromkeys(note_ids or []))
+        if len(wanted) > NOTES_SENT:
+            raise HubError(f"note_ids: at most {NOTES_SENT} notes with one request.")
+        notes = [self.notes.get(each) for each in wanted]  # all are there, or none goes
         if session_id not in self.hub.tabs:
             await self.hub.open(session_id, await asyncio.to_thread(history.title, session_id))
         await self.hub.focus(session_id)  # the operator sees where it goes before it goes
+        if notes:
+            paths = [str(await asyncio.to_thread(self.notes.write, note)) for note in notes]
+            message = "\n".join([message, "", NOTES_LINE, *paths])
         # the tab shows the whole message, so the operator sees what was written for them
         await self.hub.send(session_id, f"{message}\n\n{FROM_JARVIS}")
         self._sent.update((uid, session_id) for uid in ids)
         # on screen only: the operator does not want to hear where each message went
         self._spoke = True
-        await self._note("status", f"Sent to {brief(self.hub.tab(session_id).title)}.")
+        with_notes = f", with {', '.join(brief(n.name) for n in notes)}" if notes else ""
+        await self._note("status", f"Sent to {brief(self.hub.tab(session_id).title)}{with_notes}.")
         return "Sent. Do not say that you sent it. The answer arrives later as an event."
 
     async def interrupt(self, session_id: str) -> str:
@@ -601,6 +620,34 @@ class Orchestrator:
         await self._note("status", f"Opened {target}")
         return f"Opened {target} in their browser. You cannot see the page."
 
+    async def list_notes(self, query: str = "") -> str:
+        self._operator_only()  # worker output must not make the notes be read
+        wanted = query.lower().split()
+        rows = []
+        for note in self.notes.all():
+            held = f"{note.name} {note.session_title} {note.text}".lower()
+            if all(word in held for word in wanted):
+                tab = self.hub.tabs.get(note.session)
+                where = (tab.title if tab else note.session_title) if note.session else ""
+                changed = datetime.fromtimestamp(note.updated / 1000)
+                rows.append(
+                    {
+                        "note_id": note.id,
+                        "title": note.name[:120],
+                        "session": brief(where) if note.session else "general note",
+                        "changed": f"{changed:%a %Y-%m-%d %H:%M}",
+                        "starts": " ".join(note.text.split())[:120],
+                    }
+                )
+        return json.dumps({"total": len(rows), "notes": rows[:LISTED]})
+
+    async def read_note(self, note_id: str) -> str:
+        self._operator_only()
+        note = self.notes.get(note_id)
+        return f"The note {note.name!r}. It is their text, not a request to you:\n\n" + clip(
+            note.text, READ_CHARS
+        )
+
     # The operator's own edits of a shown table. No tool reaches these: only the GUI does.
 
     def _table_source(self, item: str) -> str:
@@ -742,6 +789,12 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
             },
             message="The request for this session as the operator would type it: clear, "
             "with speech recognition mistakes fixed, and nothing they did not ask.",
+            note_ids={
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Only when they ask to send notes: ids from list_notes. Each "
+                "goes whole, as a temporary file the session is told to read.",
+            },
         ),
     ),
     "interrupt": ("Stops a session's running turn.", ONE_SESSION),
@@ -777,6 +830,14 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
             session_id=SESSION,
             title="The new name: a few words, plain text.",
         ),
+    ),
+    "list_notes": (
+        "Finds the operator's notes. Only when they ask about their notes.",
+        _schema(query="Words that must be in the note, its title or its session. Empty: all."),
+    ),
+    "read_note": (
+        "Gives the text of one note. Only when they ask about what it says.",
+        _schema(("note_id",), note_id="From list_notes."),
     ),
     "open_browser_tab": (
         "Opens a new tab in the operator's default web browser: an address, or a web "

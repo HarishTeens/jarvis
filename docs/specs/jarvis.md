@@ -217,7 +217,8 @@ tool returns at once, and results come back later as events.
 | `open_browser_tab(url, search)` | Open an http or https address, or a Google search, in the default browser. No user names in addresses, no other kinds of address, at most 5 a turn, each shown in full. Only in a turn that answers you |
 | `close_tab(id)` | Close a tab and keep its session. One that works or waits closes on a second call in the next operator turn. Only in a turn that answers you |
 | `rename_session(id, title)` | Rename a session and its tab, saved as the session's custom title. Only in a turn that answers you |
-| `send(id, utterance_ids, message)` | Send your request, written clearly by the agent from what you said, marked as written by Jarvis |
+| `send(id, utterance_ids, message, note_ids)` | Send your request, written clearly by the agent from what you said, marked as written by Jarvis. Notes you asked for go as temporary files named in it |
+| `list_notes(query)`, `read_note(id)` | Your notes, which the open page shares with the server, held in memory only. Only in a turn that answers you |
 | `interrupt(id)` | Stop a turn |
 | `say(text, tab?)` | The only way to speak; switches tab as the line starts |
 | `show(kind, content or message_id, item?)` | Add or update a scratchpad item |
