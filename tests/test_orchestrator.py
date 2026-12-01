@@ -533,6 +533,45 @@ async def test_only_the_operator_closes_a_tab_and_only_an_open_one(tmp_path):
     assert "only when the operator" in brain.refused[-1] and tab.id in hub.tabs
 
 
+async def test_news_of_a_session_moves_no_view_and_a_request_still_does(tmp_path, monkeypatch):
+    hub, driver, agent, brain, tab = await setup(tmp_path)
+    other = await hub.new(str(tmp_path))
+    monkeypatch.setattr(history, "title", lambda sid: "")
+    moved = []
+
+    async def watch(event):
+        if event["type"] == "focus":
+            moved.append(event["id"])
+
+    hub.listen(watch)
+    await agent.hear("hello")
+    await agent.drain()
+    await hub.send(tab.id, "work")
+
+    async def report():
+        await agent.open_tab(tab.id)
+        await agent.focus_tab(tab.id)
+        await agent.say("It finished.", tab.id)
+
+    for voice in (None, FakeSpeech()):  # typed use, then voice
+        agent.voice = voice
+        brain.steps = [report]
+        await finish_with(driver, "All done.")
+        await agent.drain()
+        assert moved == [] and not brain.refused
+        assert agent.log[-1]["text"] == "It finished."
+    assert agent.voice.lines == [("It finished.", "")]  # spoken with no tab to bring up
+
+    async def asked():
+        await agent.focus_tab(other.id)
+        await agent.say("Here.", other.id)
+
+    brain.steps = [asked]
+    await agent.hear("show me the other one")
+    await agent.drain()
+    assert moved == [other.id] and agent.voice.lines[-1] == ("Here.", other.id)
+
+
 async def test_news_of_a_session_is_not_timed_as_a_reply(tmp_path):
     hub, driver, agent, brain, tab = await setup(tmp_path)
     agent.voice = FakeSpeech()

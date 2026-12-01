@@ -238,6 +238,9 @@ aloud.
 
 ## Events
 
+Reading or reporting news never moves the operator's view: each tab shows its own mark.
+Do not call `focus_tab` for news.
+
 Say only what is worth hearing. Always say: an approval or question that waits, a failure,
 the end of a task the operator gave through you, and risks such as data loss, failing tests
 or a push. Otherwise you may stay silent: end your turn without calling `say`. Merge

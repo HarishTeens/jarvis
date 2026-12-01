@@ -397,14 +397,17 @@ class Orchestrator:
 
     async def open_tab(self, session_id: str) -> str:
         tab = await self.hub.open(session_id, await asyncio.to_thread(history.title, session_id))
-        if self.voice is None:
+        if self.voice is None and self._by_operator:
             await self.hub.focus(tab.id)
         readonly = " It runs in another process, so it is read-only." if tab.readonly else ""
-        return f"Open and shown: {tab.title}.{readonly}"
+        shown = "shown" if self._by_operator else "the view stays where the operator is"
+        return f"Open, {shown}: {tab.title}.{readonly}"
 
     async def focus_tab(self, session_id: str) -> str:
         self.hub.tab(session_id)
-        await self.hub.focus(session_id, show=self._by_operator)
+        if not self._by_operator:  # news of a session moves nothing: its tab has a mark
+            return "Not switched: the view moves only when the operator asks. The tab is marked."
+        await self.hub.focus(session_id, show=True)
         return "Shown."
 
     async def start_session(self, folder: str) -> str:
@@ -740,6 +743,8 @@ class Orchestrator:
             logger.info("agent: Claude's first line was ready after {:.1f}s", took)
         self._spoke = self._said_line = True
         self._lately.append(text)
+        if not self._by_operator:
+            tab = ""  # news is said where the operator is; the tab's mark shows which
         if tab and self.voice is None:
             await self.hub.focus(tab)
         await self._note("agent", text)

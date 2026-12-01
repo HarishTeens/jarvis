@@ -609,9 +609,7 @@ class Hub:
                     "answer": event.get("answer", ""),
                 }
             )
-            await self._changed(tab)
-            if not event["interrupted"]:
-                await self.focus(tab.id)  # the reply comes forward
+            await self._changed(tab)  # a reply moves no view: the GUI marks its tab
         elif kind == "closed":
             self._refuse(tab, "The session ended.")
             was_busy = tab.busy

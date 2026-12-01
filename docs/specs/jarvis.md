@@ -108,8 +108,9 @@ what waits on you are never dropped to save words. It says more only when you as
   message. It moves the transcript to `trash/` in the config folder, so you can put it
   back. A session that is working, waits for you or runs elsewhere is not deleted.
 
-- When a worker replies, its tab comes forward. While you are on the canvas, you stay
-  there. Only your click, or asking the agent to show a session, takes you to a chat.
+- When a worker replies, nothing moves: its tab in the top bar is marked until you open it.
+  News the agent speaks moves nothing either. What takes you to a tab is your click, asking
+  the agent to show a session, or a request of yours that it sends there.
 
 - By voice, a silence under 0.8 s never ends your turn. After that, the on-device turn
   model decides; when it thinks you are not done, it waits up to about 3 s.
