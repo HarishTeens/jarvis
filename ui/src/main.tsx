@@ -84,7 +84,10 @@ function App() {
               showChat()
             }}
             onClose={tab => {
-              if (tab.state === 'idle' || tab.state === 'failed' || confirm('Stop this worker and close the tab?'))
+              if (
+                ((tab.state === 'idle' || tab.state === 'failed') && !tab.tasks?.length) ||
+                confirm('Stop this worker, and anything it runs in the background, and close the tab?')
+              )
                 send({ type: 'close', id: tab.id })
             }}
           />

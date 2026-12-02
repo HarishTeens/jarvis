@@ -20,8 +20,9 @@ class FakeConnection:
     async def set_model(self, model):
         self.model_changes.append(model)
 
-    async def send(self, text, message_id):
+    async def send(self, text, message_id, images=()):
         self.sent.append(text)
+        self.images = list(images)
         self.ids.append(message_id)
 
     async def interrupt(self):

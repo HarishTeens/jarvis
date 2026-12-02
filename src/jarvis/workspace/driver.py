@@ -7,7 +7,7 @@ import asyncio
 import json
 import shutil
 import subprocess
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -26,6 +26,9 @@ from claude_agent_sdk.types import StreamEvent, TextBlock, ToolResultBlock, Tool
 from .history import result_text
 
 Event = dict[str, Any]
+Images = Sequence[dict[str, str]]
+# of one line from Claude Code: a message with images comes back whole
+LINE_BYTES = 32 * 1024 * 1024
 OnEvent = Callable[[Event], Awaitable[None]]
 # (tool, input) -> {"allow": bool, "message": str, "input": dict | None}
 Ask = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
@@ -41,9 +44,10 @@ class Opening:
 
 
 class Connection(Protocol):
-    async def send(self, text: str, message_id: str) -> None:
-        """message_id: a UUID, which a picked_up event gives back when Claude reads the
-        message. One sent during a turn waits until then."""
+    async def send(self, text: str, message_id: str, images: Images = ()) -> None:
+        """images: each {media_type, data in base64}. message_id: a UUID, which a picked_up
+        event gives back when Claude reads the message. One sent during a turn waits until
+        then."""
         ...
 
     async def interrupt(self) -> None: ...
@@ -76,7 +80,24 @@ def events(message: Any) -> list[Event]:
             return [{"type": "delta", "text": delta["text"]}]
         return []
     if isinstance(message, SystemMessage):
-        return [{"type": "turn_start"}] if message.subtype == "init" else []
+        data = message.data
+        if message.subtype == "init":
+            return [{"type": "turn_start"}]
+        if message.subtype == "background_tasks_changed":  # all that run now
+            tasks = [
+                {
+                    "id": str(each["task_id"]),
+                    "type": str(each.get("task_type") or ""),
+                    "description": str(each.get("description") or ""),
+                }
+                for each in data.get("tasks") or []
+                if isinstance(each, dict) and each.get("task_id")
+            ]
+            return [{"type": "tasks", "tasks": tasks}]
+        if message.subtype == "task_started" and data.get("tool_use_id"):
+            started = {"type": "task_started", "id": str(data.get("task_id"))}
+            return [started | {"tool_id": str(data["tool_use_id"])}]
+        return []
     if isinstance(message, AssistantMessage):
         used = (
             [{"type": "model", "model": message.model}]
@@ -143,14 +164,20 @@ class SdkConnection:
         except Exception as error:  # the process can die in many ways; the tab must say so
             await self._on_event({"type": "closed", "error": f"{type(error).__name__}: {error}"})
 
-    async def send(self, text: str, message_id: str) -> None:
+    async def send(self, text: str, message_id: str, images: Images = ()) -> None:
+        content: str | list[dict[str, Any]] = text
+        if images:  # the pictures first, then what is said about them
+            content = [{"type": "image", "source": {"type": "base64"} | each} for each in images]
+            if text:
+                content.append({"type": "text", "text": text})
+
         async def one() -> AsyncIterator[dict[str, Any]]:
             yield {
                 "type": "user",
                 "uuid": message_id,
                 "session_id": "default",
                 "parent_tool_use_id": None,
-                "message": {"role": "user", "content": text},
+                "message": {"role": "user", "content": content},
             }
 
         await self._client.query(one())
@@ -193,6 +220,7 @@ class SdkDriver:
                 permission_mode="auto",
                 can_use_tool=can_use_tool,
                 include_partial_messages=True,
+                max_buffer_size=LINE_BYTES,
                 extra_args={"replay-user-messages": None},  # says when a message is read
                 system_prompt={"type": "preset", "preset": "claude_code"},
                 env={"JARVIS_LINK": "0"},

@@ -20,7 +20,7 @@ from loguru import logger
 from .. import settings, terminal
 from ..calibration import QUIET_PEAK, RATE
 from ..routes import LocalOnly
-from . import history
+from . import history, images
 from . import stt as recognition
 from . import voice as voices
 from .driver import SdkDriver
@@ -86,7 +86,8 @@ async def command(hub: Hub, agent: Orchestrator, data: dict[str, Any], reply: An
             tab = await hub.fork(str(data["id"]))
             await reply({"type": "focus", "id": tab.id, "show": True})
         case "send":
-            await hub.send(str(data["id"]), str(data["text"]))
+            attached = images.parse(data.get("images"))
+            await hub.send(str(data["id"]), str(data["text"]), attached)
             agent.typed(str(data["id"]), str(data["text"]))
         case "agent":
             await agent.hear(str(data["text"]))

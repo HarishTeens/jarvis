@@ -1,7 +1,10 @@
 export type Block =
   | { type: 'text'; text: string }
+  | { type: 'image'; media_type: string; data: string }
   | { type: 'tool'; id: string; name: string; input: unknown; result?: string; error?: boolean }
 
+// what runs in the background of a session's worker; since is in seconds
+export type Task = { id: string; kind: 'shell' | 'monitor' | 'agent' | 'task'; description: string; command: string; since: number }
 export type Delivery = 'queued' | 'read' | 'dropped' // of a message sent during a turn
 export type Message = { id: string; role: 'user' | 'assistant'; blocks: Block[]; at: number | null; delivery?: Delivery }
 
@@ -23,6 +26,8 @@ export type Summary = {
   readonly: boolean
   live: boolean
   error: string
+  tasks?: Task[]
+  takes_images?: boolean // the server sends attached images on
 }
 
 export type Tab = Summary & { messages: Message[]; asks: Ask[]; draft: string; unread?: boolean }

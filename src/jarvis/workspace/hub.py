@@ -15,7 +15,7 @@ from typing import Any
 from loguru import logger
 
 from . import history
-from .driver import Connection, Driver, Event, Opening
+from .driver import Connection, Driver, Event, Images, Opening
 
 TITLE_CHARS = 80  # a tab shows a short name
 MAX_WORKERS = 4
@@ -50,6 +50,9 @@ class Tab:
     used: float = field(default_factory=time.monotonic)
     model: str = ""  # the operator's choice; empty: no choice
     model_used: str = ""  # the model of the worker's last reply
+    # what runs in the background of the worker: shells, monitors and the like
+    tasks: list[dict[str, Any]] = field(default_factory=list)
+    task_tools: dict[str, str] = field(default_factory=dict)  # task id: the tool use of it
     unsaved_title: str = ""  # a new name that waits for the transcript to exist
     asks: dict[str, tuple[dict[str, Any], asyncio.Future[dict[str, Any]]]] = field(
         default_factory=dict
@@ -79,6 +82,8 @@ class Tab:
             "readonly": self.readonly,
             "live": self.connection is not None,
             "error": self.failed,
+            "tasks": self.tasks,
+            "takes_images": True,  # a page offers them only to a server that sends them on
         }
 
     def full(self) -> dict[str, Any]:
@@ -383,7 +388,7 @@ class Hub:
         """Moves a session to the trash folder and closes its tab. A session at work is
         refused, here or in another process."""
         tab = self.tabs.get(session_id)
-        if tab and (tab.busy or tab.asks):
+        if tab and (tab.busy or tab.asks or tab.tasks):
             raise HubError("That session is working or waits for you. Stop it first.")
         ours = tab is not None and tab.connection is not None
         if not ours and session_id in await self.driver.elsewhere():
@@ -407,10 +412,12 @@ class Hub:
 
     # work
 
-    async def send(self, tab_id: str, text: str) -> None:
+    async def send(self, tab_id: str, text: str, images: Images = ()) -> None:
         tab = self.tab(tab_id)
         if not text.strip():
-            return
+            if not images:
+                return
+            text = ""
         async with tab.lock:
             if tab.connection is None:
                 resume = None if tab.fresh else tab.id
@@ -439,7 +446,8 @@ class Hub:
             message = {
                 "id": str(uuid.uuid4()),
                 "role": "user",
-                "blocks": [{"type": "text", "text": note + text}],
+                "blocks": [{"type": "image"} | each for each in images]
+                + ([{"type": "text", "text": note + text}] if note + text else []),
                 "at": time.time(),
             }
             was_busy = tab.busy
@@ -450,7 +458,7 @@ class Hub:
             started = time.monotonic()
             tab.messages.append(message)
             try:
-                await tab.connection.send(note + text, message["id"])
+                await tab.connection.send(note + text, message["id"], images)
                 logger.info("worker: message handed over in {:.2f}s", time.monotonic() - started)
             except Exception as error:
                 tab.busy, tab.interrupted = was_busy, bool(note)
@@ -482,6 +490,24 @@ class Hub:
             return  # it was read meanwhile, and a stop would cut off the work on it
         self._refuse(tab, "The operator sent a message to be read now.")
         await tab.connection.interrupt()
+
+    def _task(self, tab: Tab, task_id: str, kind: str, description: str) -> dict[str, Any]:
+        """A background task for the GUI. Claude Code calls a monitor a shell, so the tool
+        that started it tells them apart, and holds the command."""
+        tool_id = tab.task_tools.get(task_id)
+        used = next(
+            (b for m in tab.messages for b in m["blocks"] if tool_id and b.get("id") == tool_id),
+            None,
+        )
+        given = used.get("input") if used else None
+        label = {"local_bash": "shell", "local_agent": "agent"}.get(kind, "task")
+        return {
+            "id": task_id,
+            "type": kind,
+            "kind": "monitor" if used and used.get("name") == "Monitor" else label,
+            "description": description,
+            "command": str(given.get("command") or "") if isinstance(given, dict) else "",
+        }
 
     def _queued(self, tab: Tab, message_id: str = "") -> list[dict[str, Any]]:
         return [
@@ -559,7 +585,8 @@ class Hub:
         live = [tab for tab in self.tabs.values() if tab.connection is not None]
         if len(live) < self._max:
             return
-        idle = [tab for tab in live if not (tab.busy or tab.asks or self._queued(tab))]
+        # closing a worker ends what runs in its background, so that one is not idle
+        idle = [t for t in live if not (t.busy or t.asks or t.tasks or self._queued(t))]
         if not idle:
             raise HubError(f"{self._max} workers are busy. Stop one or wait.")
         oldest = min(idle, key=lambda tab: tab.used)
@@ -570,6 +597,7 @@ class Hub:
         self._refuse(tab, "The workspace closed this session.")
         connection, tab.connection = tab.connection, None
         tab.busy, tab.draft = False, ""
+        tab.tasks, tab.task_tools = [], {}
         tab.idle.set()
         for message in self._queued(tab):
             await self._delivered(tab, message, "dropped")
@@ -616,6 +644,20 @@ class Hub:
         elif kind == "tool_result":
             history.attach(tab.messages, event["id"], event["text"], event["error"])
             await self._emit(event | {"id": tab.id, "tool_id": event["id"]})
+        elif kind == "tasks":
+            since = {task["id"]: task["since"] for task in tab.tasks}
+            tab.tasks = [
+                self._task(tab, each["id"], each["type"], each["description"])
+                | {"since": since.get(each["id"], time.time())}
+                for each in event["tasks"]
+            ]
+            await self._changed(tab)
+        elif kind == "task_started":
+            tab.task_tools[event["id"]] = event["tool_id"]
+            for task in tab.tasks:
+                if task["id"] == event["id"]:  # the list came first: now its tool is known
+                    task |= self._task(tab, task["id"], task["type"], task["description"])
+                    await self._changed(tab)
         elif kind == "picked_up":
             for message in self._queued(tab, str(event["id"])):
                 await self._delivered(tab, message, "read")
@@ -644,6 +686,7 @@ class Hub:
             self._refuse(tab, "The session ended.")
             was_busy = tab.busy
             tab.connection, tab.busy, tab.draft = None, False, ""
+            tab.tasks, tab.task_tools = [], {}
             tab.failed = event["error"] or "The session ended."
             tab.idle.set()
             for message in self._queued(tab):

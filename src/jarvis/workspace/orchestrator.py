@@ -98,7 +98,9 @@ def transcript(messages: list[dict[str, Any]], chars: int = READ_CHARS) -> str:
             who += f" [message {str(message['id'])[:8]}]"
         text = " ".join(b["text"] for b in message["blocks"] if b["type"] == "text")
         tools = ", ".join(b["name"] for b in message["blocks"] if b["type"] == "tool")
-        said = " ".join(part for part in (clip(text, 1500), tools and f"[tools: {tools}]") if part)
+        pictures = sum(b["type"] == "image" for b in message["blocks"])
+        notes = (pictures and f"[images: {pictures}]", tools and f"[tools: {tools}]")
+        said = " ".join(part for part in (clip(text, 1500), *notes) if part)
         lines.append(f"{who}: {said}")
     if not lines:
         return "(no messages)"
@@ -568,14 +570,17 @@ class Orchestrator:
             raise HubError("That tab is not open.")
         name = brief(tab.title)
         asked = self._closing.pop(session_id, None)
-        if (tab.busy or tab.asks) and asked != self._turn - 1:
+        at_work = tab.busy or bool(tab.asks) or bool(tab.tasks)
+        if at_work and asked != self._turn - 1:
             self._closing[session_id] = self._turn
             state = "waits for their answer or approval" if tab.asks else "is working"
+            if not (tab.asks or tab.busy):
+                state = "runs a shell or monitor in the background"
             return (
                 f'Not closed yet: "{name}" {state}, and closing it stops that. Ask the '
                 "operator to confirm. Call this again only if their next message says yes."
             )
-        stopped = tab.busy or bool(tab.asks)
+        stopped = at_work
         # nothing was said or run in it, so there is no saved session to open again
         empty = tab.fresh and not tab.messages
         await self.hub.close(session_id)

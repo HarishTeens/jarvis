@@ -234,6 +234,15 @@ Each turn that answers you also names the session tab that was in front as you s
 whether the canvas or the notes covered it. The page reports this; with several windows, the
 one that reported or got the focus last counts.
 
+A tab lists what its worker runs in the background, from Claude Code's
+`background_tasks_changed`: shells, monitors (told apart by the tool that started them) and
+agents. A worker with such a task is not closed to make room for another.
+
+A typed message can carry up to 5 images (PNG, JPEG, GIF, WebP; 3.75 MB each). The page
+scales them to at most 2000 px a side, the server checks type and size, and they go to
+Claude Code as image blocks. Claude Code gives the whole message back, so the SDK's line
+limit is raised to 32 MB.
+
 A message sent to a session during its turn is shown as queued. Each message goes with a
 UUID, and Claude Code (`replay-user-messages`) gives it back when Claude reads it. **Send
 now** interrupts the turn; Claude Code keeps what is queued and starts on it at once. A

@@ -182,6 +182,10 @@ def blocks(content: Any) -> list[dict[str, Any]]:
     for block in content if isinstance(content, list) else []:
         if block.get("type") == "text" and block.get("text", "").strip():
             shown.append({"type": "text", "text": block["text"]})
+        elif block.get("type") == "image" and block.get("source", {}).get("type") == "base64":
+            source = block["source"]
+            image = {"type": "image", "media_type": source.get("media_type", "")}
+            shown.append(image | {"data": source.get("data", "")})
         elif block.get("type") == "tool_use":
             shown.append(
                 {"type": "tool", "id": block["id"], "name": block["name"], "input": block["input"]}
