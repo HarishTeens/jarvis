@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { initial, reduce } from './state'
 import { edits } from './table/edits'
+import { addTodo } from './todos/fromJarvis'
 import type { CanvasEvent } from './types'
 import * as ownWords from './words/server'
 
@@ -48,6 +49,7 @@ export function useServer() {
         if (String(data.type).startsWith('words_')) ownWords.receive(data)
         else if (String(data.type).startsWith('table_')) edits.receive(data)
         else if (String(data.type).startsWith('canvas_')) canvas.current?.(data)
+        else if (data.type === 'todo_add') ws.send(JSON.stringify(addTodo(data)))
         else dispatch(data)
       }
       ws.onclose = () => {

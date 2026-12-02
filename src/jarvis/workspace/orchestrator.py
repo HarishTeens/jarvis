@@ -34,6 +34,7 @@ from .board import SHEET, Boards
 from .hub import QUESTION, Hub, HubError
 from .notes import Notes
 from .notify import EVERY, LEVELS, Notify
+from .pages import Pages
 from .scratch import KINDS, TABLE, Scratch
 from .speech import Speech
 from .vocabulary import Vocabulary
@@ -45,6 +46,7 @@ BROWSER_TABS = 5  # that one turn can open
 RECENT_UTTERANCES = 6  # an older message can no longer be sent on
 ANSWER_CHARS = 6000
 READ_CHARS = 9000
+TODO_CHARS = 2000
 LISTED = 30
 LOG_KEPT = 200
 PLAIN_CHARS = 400
@@ -165,6 +167,9 @@ class Orchestrator:
         self._brain: Brain | None = None
         self._words: dict[str, str] = {}  # utterance id: the operator's words
         self.notes = Notes()  # what the open pages hold of the browser's notes
+        self.pages = Pages()  # what the open pages show, and what only they can do
+        self._screen = ""  # what was in front when the operator last spoke
+        self._todos: set[tuple[int, str, str, str]] = set()  # added: turn, session, text, time
         self._before: dict[str, str] = {}  # utterance id: what the agent said before it
         self._answering: list[str] = []  # the messages that the turn that runs now answers
         self._missed: list[str] = []  # messages whose answer the operator did not hear
@@ -192,6 +197,7 @@ class Orchestrator:
         self._words[uid] = text
         self._before[uid], self._lately = "\n".join(self._lately), []
         self._operator.append(uid)
+        self._screen = self._in_front()  # as they spoke: the view may move before the turn
         if self._answering:  # before the turn for an earlier message ended
             self._missed += [each for each in self._answering if each not in self._missed]
         if self.voice is not None:
@@ -247,6 +253,18 @@ class Orchestrator:
         ]
         self._events.append("\n\n".join(parts))
         self._wake()
+
+    def _in_front(self) -> str:
+        """The session tab on the operator's screen; empty when no page has said."""
+        front = self.pages.front()
+        if front is None:
+            return ""
+        tab = self.hub.tabs.get(front[0])
+        if tab is None:
+            return "No session tab is in front."
+        over = {"canvas": " The canvas covers its chat.", "notes": " The notes cover its chat."}
+        title = clip(tab.title, 120).replace("<", "(")  # a title cannot end the block
+        return f'In front: session "{title}" (id {tab.id}).{over.get(front[1], "")}'
 
     def _name(self, tab_id: str) -> str:
         tab = self.hub.tabs.get(tab_id)
@@ -328,6 +346,8 @@ class Orchestrator:
                     "one counts. What the earlier one asked and you have not done is still "
                     "to do, unless the later one changes it.)"
                 )
+            if self._screen:
+                parts.append(f"<screen>{self._screen}</screen>")
             parts += [f'<operator id="{uid}">{self._words[uid]}</operator>' for uid in ids]
             return "\n\n".join(parts), True
         events, self._events = self._events, []
@@ -656,6 +676,40 @@ class Orchestrator:
         await self._note("status", f"Opened {target}")
         return f"Opened {target} in their browser. You cannot see the page."
 
+    async def add_todo(self, session_id: str, text: str, remind_at: str = "") -> str:
+        """Adds a to-do to a session's list, in the operator's browser."""
+        self._operator_only()  # a worker's output must not be able to add one
+        self._not_overtaken("added")
+        text = text.strip()
+        if not text or len(text) > TODO_CHARS:
+            raise HubError(f"text: expected 1 to {TODO_CHARS} characters.")
+        remind_at, due = remind_at.strip(), None
+        if remind_at:
+            if len(remind_at) <= len("2026-01-30"):
+                raise HubError("remind_at: give a time of day as well as the date. Ask them.")
+            due = moment(remind_at)
+            if due <= time.time():
+                raise HubError("remind_at: that time has passed. Ask them for a later one.")
+        tab = self.hub.tabs.get(session_id)
+        if tab is None and not await asyncio.to_thread(history.folder, session_id):
+            raise HubError("session_id: expected a session id from list_sessions.")
+        title = tab.title if tab else await asyncio.to_thread(history.title, session_id)
+        key = (self._turn, session_id, text, remind_at)
+        if key in self._todos:
+            raise HubError("Already added.")
+        todo: dict[str, Any] = {"session": {"id": session_id, "title": title}, "text": text}
+        if due is not None:
+            todo["due"] = int(due * 1000)  # as the browser keeps times
+        await self.pages.add_todo(todo)
+        self._todos.add(key)
+        when = f" Reminder {datetime.fromtimestamp(due):%a %d %b %H:%M}." if due else ""
+        self._spoke = True
+        await self._note("status", f"Added to-do to {brief(title)}: {clip(text, 200)}{when}")
+        if self.voice and not self._overtaken():  # short: the screen shows the rest
+            said = "To-do added, with a reminder." if due else "To-do added."
+            self.voice.say(said, epoch=self._epoch, reply=True)
+        return "Added. The operator was told. Say nothing more about it."
+
     async def list_notes(self, query: str = "") -> str:
         self._operator_only()  # worker output must not make the notes be read
         wanted = query.lower().split()
@@ -872,6 +926,19 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
             ("session_id", "title"),
             session_id=SESSION,
             title="The new name: a few words, plain text.",
+        ),
+    ),
+    "add_todo": (
+        "Adds a to-do, with an optional reminder, to a session's list in the workspace. Only "
+        "when the operator asks. It does not send anything to the session. You cannot read, "
+        "change or tick off to-dos.",
+        _schema(
+            ("session_id", "text"),
+            session_id="From <screen> or list_sessions. The one they mean; the one in front "
+            "when they name none.",
+            text="The to-do in their words, short, with speech recognition mistakes fixed.",
+            remind_at="Only if they gave a time: local date and time, for example "
+            "2026-01-30T17:00. Else empty.",
         ),
     ),
     "list_notes": (

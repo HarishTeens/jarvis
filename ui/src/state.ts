@@ -12,9 +12,10 @@ export type State = {
   canvasShown: number // counts the agent's requests to show the canvas
   scratch: { items: ScratchItem[]; current: string; shown: number; fresh: boolean } // fresh: not yet looked at
   focused: number // counts the operator's requests to see a chat, which close the canvas
+  screenWanted: boolean // the server wants to know what is in front
 }
 
-export const initial: State = { tabs: [], active: null, sessions: null, listKey: '', turns: 0, errors: [], agent: { log: [], busy: false }, focused: 0, canvasShown: 0, scratch: { items: [], current: '', shown: 0, fresh: false }, activity: 'off' }
+export const initial: State = { tabs: [], active: null, sessions: null, listKey: '', turns: 0, errors: [], agent: { log: [], busy: false }, focused: 0, canvasShown: 0, scratch: { items: [], current: '', shown: 0, fresh: false }, activity: 'off', screenWanted: false }
 
 export type Action =
   | Exclude<ServerEvent, CanvasEvent>
@@ -43,6 +44,7 @@ export function reduce(state: State, action: Action): State {
       return {
         ...state,
         tabs: action.tabs,
+        screenWanted: false, // asked for again, if this server can use it
         agent: action.agent,
         scratch: { ...state.scratch, items: action.scratch },
         active: action.tabs.some(t => t.id === state.active) ? state.active : (action.tabs[0]?.id ?? null),
@@ -72,6 +74,8 @@ export function reduce(state: State, action: Action): State {
         active: action.id,
         focused: state.focused + (action.type === 'focus' && action.show ? 1 : 0),
       }
+    case 'screen_wanted':
+      return { ...state, screenWanted: true }
     case 'agent_line':
       return { ...state, agent: { ...state.agent, log: [...state.agent.log, action.line] } }
     case 'voice':

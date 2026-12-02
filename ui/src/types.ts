@@ -65,6 +65,7 @@ export type ScratchVersion = { kind: 'markdown' | 'mermaid' | 'html' | 'svg' | '
 export type ScratchItem = { id: string; versions: ScratchVersion[] }
 
 export type ServerEvent =
+  | { type: 'screen_wanted' }
   | { type: 'snapshot'; tabs: Tab[]; agent: { log: AgentLine[]; busy: boolean }; scratch: ScratchItem[] }
   | { type: 'scratch'; items: ScratchItem[]; current: string; show: boolean }
   | { type: 'agent_line'; line: AgentLine }

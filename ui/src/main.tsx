@@ -7,6 +7,7 @@ import { Scratch } from './Scratch'
 import { Sidebar } from './Sidebar'
 import { Tabs } from './Tabs'
 import { Alerts } from './todos/Alerts'
+import { useScreen } from './useScreen'
 import { SideTodos } from './todos/SideTodos'
 import { useSharedNotes } from './notes/useSharedNotes'
 import './style.css'
@@ -36,6 +37,7 @@ function App() {
   // the present names of the sessions, for their notes and to-dos
   const titles = new Map([...(state.sessions ?? []), ...state.tabs].map(s => [s.id, s.title]))
   useSharedNotes(online, titles, send) // so that Jarvis can read them and send them on
+  useScreen(online && state.screenWanted, active?.id ?? '', canvas ? 'canvas' : notes ? 'notes' : 'chat', send)
   const showChat = () => {
     setCanvas(false)
     setNotes(false)

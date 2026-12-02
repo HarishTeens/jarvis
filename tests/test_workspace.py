@@ -222,6 +222,7 @@ def test_socket_needs_the_token_and_a_local_origin(tmp_path):
     with client.websocket_connect("/ws", headers=local) as socket:
         socket.send_json({"token": "secret"})
         assert socket.receive_json()["tabs"] == []
+        assert socket.receive_json() == {"type": "screen_wanted"}
         socket.send_json({"type": "new", "folder": str(tmp_path)})
         assert socket.receive_json()["type"] == "tab"
         assert socket.receive_json()["type"] == "focus"

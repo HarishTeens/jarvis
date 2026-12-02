@@ -115,6 +115,10 @@ async def command(hub: Hub, agent: Orchestrator, data: dict[str, Any], reply: An
             agent.boards.result(str(data["request_id"]), data)
         case "canvas_gone":
             agent.boards.drop(reply)
+        case "viewing":
+            agent.pages.viewing(reply, data.get("tab"), data.get("view"))
+        case "todo_added":
+            agent.pages.answered(reply, data.get("request"), data.get("saved"))
         case "notes_sync":
             agent.notes.keep(reply, data.get("notes"))
         case "words_list" | "words_save" | "words_remove" | "words_take" as kind:
@@ -223,6 +227,8 @@ def create(hub: Hub, agent: Orchestrator, *, token: str, port: int) -> FastAPI:
             state = {"log": agent.log, "busy": agent.busy}
             pad = agent.scratch.items
             await reply({"type": "snapshot", "tabs": tabs, "agent": state, "scratch": pad})
+            # a page tells an older server nothing it would not understand
+            await reply({"type": "screen_wanted"})
             while True:
                 data = await websocket.receive_json()
                 if isinstance(data, dict):
@@ -235,6 +241,7 @@ def create(hub: Hub, agent: Orchestrator, *, token: str, port: int) -> FastAPI:
             hub.drop(reply)
             agent.boards.drop(reply)
             agent.notes.drop(reply)
+            agent.pages.drop(reply)
 
     return app
 

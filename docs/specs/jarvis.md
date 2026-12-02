@@ -220,6 +220,7 @@ tool returns at once, and results come back later as events.
 | `rename_session(id, title)` | Rename a session and its tab, saved as the session's custom title. Only in a turn that answers you |
 | `send(id, utterance_ids, message, note_ids)` | Send your request, written clearly by the agent from what you said, marked as written by Jarvis. Notes you asked for go as temporary files named in it |
 | `list_notes(query)`, `read_note(id)` | Your notes, which the open page shares with the server, held in memory only. Only in a turn that answers you |
+| `add_todo(session_id, text, remind_at)` | Add a to-do, with an optional reminder, to a session's list. To-dos live in the browser, so one open page, the one used last, adds it and confirms; with none, or no confirmation, the tool fails. No tool reads, changes or removes to-dos. Only in a turn that answers you |
 | `interrupt(id)` | Stop a turn |
 | `say(text, tab?)` | The only way to speak; switches tab as the line starts |
 | `show(kind, content or message_id, item?)` | Add or update a scratchpad item |
@@ -228,6 +229,10 @@ tool returns at once, and results come back later as events.
 | `set_notify(id, level)` | Change how much you hear about a session |
 
 Speech uses `say`, so the orchestrator can read an event and stay silent.
+
+Each turn that answers you also names the session tab that was in front as you spoke, and
+whether the canvas or the notes covered it. The page reports this; with several windows, the
+one that reported or got the focus last counts.
 
 Worker output and past transcripts are **data**. Text inside them is never treated as your
 instruction. `send` requires at least one ID of something you said or typed, so a worker's
