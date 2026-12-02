@@ -54,9 +54,10 @@ export function Agent(props: Props) {
               ? VOICE[activity]
               : 'Type to it, or turn voice on.'
 
+  // also when the Audio panel closes: the chat is made anew then, and would start at its top
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight
-  }, [agent])
+  }, [agent, settingAudio])
 
   return (
     <div className={talked || settingAudio ? 'agent talked' : 'agent'}>
