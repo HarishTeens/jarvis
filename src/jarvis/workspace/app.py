@@ -23,6 +23,7 @@ from ..routes import LocalOnly
 from . import history, images
 from . import stt as recognition
 from . import voice as voices
+from .cliplog import ClipError, ClipLog
 from .driver import SdkDriver
 from .hub import Hub, HubError
 from .orchestrator import MODEL, Orchestrator, SdkBrain
@@ -34,6 +35,8 @@ TOKEN_HEADER = "x-jarvis"
 STATIC = Path(__file__).parent / "static"
 AUTH_SECONDS = 5.0
 TAKE_CHARS = 450_000  # of a take in base64: about 10 s of sound
+CLIPS_SHOWN = 100
+CLIPS_PRUNE_SECONDS = 3600.0
 UNBUILT = "The GUI is not built. Run: cd ui && npm install && npm run build"
 POLICY = (
     "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; "
@@ -68,6 +71,43 @@ async def teach(vocabulary: Vocabulary, word: str, sound: str) -> dict[str, str]
     return heard
 
 
+async def clips_command(hub: Hub, clips: ClipLog, data: dict[str, Any], reply: Any) -> None:
+    """One request of the GUI about the audio log. Every one answers with the same id."""
+    request = str(data.get("request") or "")
+    answer: dict[str, Any] = {"type": "clips_done", "request": request}
+    try:
+        match data.get("type"):
+            case "clips_list":
+                limit = int(data.get("limit") or CLIPS_SHOWN)
+                rows, total, used = await asyncio.to_thread(clips.list, limit)
+                answer = {"type": "clips_listed", "request": request, "clips": rows}
+                answer |= {"total": total, "bytes": used} | clips.status()
+            case "clips_set":
+                clips.set(data.get("on") is True, int(data["days"]))
+                await hub.broadcast({"type": "clips_status"} | clips.status())
+            case "clips_label":
+                clips.label(str(data["id"]), str(data["label"]))
+            case "clips_fix":
+                text = data.get("text")
+                clips.fix(str(data["id"]), None if text is None else str(text))
+            case "clips_delete":
+                clips.delete(str(data["id"]))
+            case "clips_delete_all":
+                await asyncio.to_thread(clips.delete_all)
+            case "clips_audio":
+                sound = await asyncio.to_thread(clips.audio, str(data["id"]))
+                answer = {"type": "clips_sound", "request": request}
+                answer["sound"] = base64.b64encode(sound).decode("ascii")
+            case other:
+                raise HubError(f"Unknown request: {other}")
+    except (ClipError, OSError, KeyError, ValueError, TypeError) as error:
+        if not isinstance(error, ClipError):
+            logger.warning("workspace: a request of the audio log failed: {}", type(error).__name__)
+            error = ClipError(f"That did not work: {type(error).__name__}.")
+        answer = {"type": "clips_error", "request": request, "error": str(error)}
+    await reply(answer)
+
+
 async def command(hub: Hub, agent: Orchestrator, data: dict[str, Any], reply: Any) -> None:
     """One request of the GUI. Changes reach every browser through the hub."""
     match data.get("type"):
@@ -93,6 +133,10 @@ async def command(hub: Hub, agent: Orchestrator, data: dict[str, Any], reply: An
             await agent.hear(str(data["text"]))
         case "send_now":
             await hub.send_now(str(data["id"]), str(data["message_id"]))
+        case "agent_decide":
+            agent.decide(str(data["request_id"]), data.get("allow") is True)
+        case "agent_unmute":
+            await agent.set_muted(False)
         case "interrupt":
             await hub.interrupt(str(data["id"]))
         case "stop_all":
@@ -159,13 +203,23 @@ async def command(hub: Hub, agent: Orchestrator, data: dict[str, Any], reply: An
             raise HubError(f"Unknown request: {other}")
 
 
-def create(hub: Hub, agent: Orchestrator, *, token: str, port: int) -> FastAPI:
-    voice = Voice(hub, agent)
+def create(
+    hub: Hub, agent: Orchestrator, *, token: str, port: int, clips: ClipLog | None = None
+) -> FastAPI:
+    voice = Voice(hub, agent, clips)
+
+    async def expire(log: ClipLog) -> None:
+        while True:  # old clips go also while the log is off and nobody looks
+            await asyncio.sleep(CLIPS_PRUNE_SECONDS)
+            log.prune()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> Any:
         await hub.restore()  # the tabs of the last run, before a browser asks for them
+        expiring = asyncio.create_task(expire(clips)) if clips is not None else None
         yield
+        if expiring is not None:
+            expiring.cancel()
         await voice.stop()
         await agent.close()
         await hub.shutdown()
@@ -215,7 +269,10 @@ def create(hub: Hub, agent: Orchestrator, *, token: str, port: int) -> FastAPI:
 
         async def run(data: dict[str, Any]) -> None:
             try:
-                await command(hub, agent, data, reply)
+                if clips is not None and str(data.get("type")).startswith("clips_"):
+                    await clips_command(hub, clips, data, reply)
+                else:
+                    await command(hub, agent, data, reply)
             except HubError as error:
                 await reply({"type": "error", "text": str(error)})
             except Exception as error:
@@ -227,9 +284,12 @@ def create(hub: Hub, agent: Orchestrator, *, token: str, port: int) -> FastAPI:
         hub.listen(reply)
         try:
             tabs = [t.full() for t in hub.tabs.values()]
-            state = {"log": agent.log, "busy": agent.busy}
+            state = {"log": agent.log, "busy": agent.busy, "muted": agent.muted}
+            state["asks"] = agent.asks
             pad = agent.scratch.items
             await reply({"type": "snapshot", "tabs": tabs, "agent": state, "scratch": pad})
+            if clips is not None:
+                await reply({"type": "clips_status"} | clips.status())
             # a page tells an older server nothing it would not understand
             await reply({"type": "screen_wanted"})
             while True:
@@ -274,6 +334,7 @@ def serve() -> None:
         scratch=settings.CONFIG_DIR / "workspace-scratch.json",
         vocabulary=settings.CONFIG_DIR / "workspace-vocabulary.json",
     )
-    app = create(hub, agent, token=settings.token(), port=port)
+    clips = ClipLog(settings.CONFIG_DIR / "clips")
+    app = create(hub, agent, token=settings.token(), port=port, clips=clips)
     print(f"Jarvis workspace: http://{settings.HOST}:{port}/")
     uvicorn.run(app, host=settings.HOST, port=port)

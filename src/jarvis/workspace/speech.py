@@ -58,6 +58,9 @@ class Speech:
         focus: Callable[[str], Awaitable[None]],
     ) -> None:
         self.epoch = 0  # grows when the operator talks over the voice
+        self.deaf = False  # the mic is muted for Jarvis: what is heard does not touch it
+        # set by the voice: whether speech at the microphone cuts the audio off
+        self.interruptible: Callable[[bool], None] | None = None
         self._speak, self._focus = speak, focus
         self.cut: Callable[[], Awaitable[None]] | None = None  # set by the voice: stops audio
         self._queue: deque[tuple[str, str, bool]] = deque()
@@ -91,7 +94,27 @@ class Speech:
             if self.cut:
                 await self.cut()
 
+    def mic(self, muted: bool) -> None:
+        """Muting is of the operator's microphone only. Jarvis speaks as before, and what
+        the microphone hears meanwhile neither cuts it off nor drops its lines."""
+        self.deaf = muted
+        if self.interruptible is not None:
+            self.interruptible(not muted)
+        if muted:
+            self._quiet.set()
+
+    def just_said(self, word: str, began: float) -> bool:
+        """True when the voice was saying the word as that speech began, or just before."""
+        return any(
+            word in sound.text.lower()
+            and sound.start - ECHO_EARLY <= began
+            and (sound.end is None or began <= sound.end + ECHO_AFTER)
+            for sound in self._sounds
+        )
+
     def operator_started(self) -> None:
+        if self.deaf:
+            return
         if self._playing or self._queue:
             self.epoch += 1
             self._queue.clear()

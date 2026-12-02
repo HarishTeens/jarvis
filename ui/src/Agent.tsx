@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AudioPanel } from './AudioPanel'
+import { Clips } from './clips/Clips'
 import type { State } from './state'
 import type { Activity } from './types'
 import { useAudioSettings } from './useAudioSettings'
@@ -13,7 +14,7 @@ const VOICE: Record<Exclude<Activity, 'off'>, string> = {
   speaking: 'Speaking. Talk over it to interrupt.',
 }
 
-type Props = { agent: State['agent']; activity: Activity; send: Send; online: boolean }
+type Props = { agent: State['agent']; activity: Activity; send: Send; online: boolean; clips: State['clips'] }
 
 /** The top half of the left pane: the voice agent, typed to until voice exists. */
 export function Agent(props: Props) {
@@ -24,16 +25,16 @@ export function Agent(props: Props) {
   const audio = useAudioSettings()
   const voice = useVoice(audio)
   const [settingAudio, setSettingAudio] = useState(false)
-  const [teaching, setTeaching] = useState(false) // the dialog of the operator's words
+  const [dialog, setDialog] = useState<'words' | 'clips' | null>(null)
   const unmute = useRef(false) // the voice was muted for it, and gets its sound back
-  const openWords = () => {
-    // what is said to teach a word must not reach Jarvis as a request
+  const openDialog = (which: 'words' | 'clips') => {
+    // what is said to teach a word, or played from the log, must not reach Jarvis as a request
     unmute.current = voice.link !== 'off' && !voice.muted
     if (unmute.current) voice.toggleMute()
-    setTeaching(true)
+    setDialog(which)
   }
-  const closeWords = () => {
-    setTeaching(false)
+  const closeDialog = () => {
+    setDialog(null)
     if (unmute.current && voice.muted) voice.toggleMute()
     unmute.current = false
   }
@@ -42,6 +43,8 @@ export function Agent(props: Props) {
   const activity = ready && !voice.muted && props.activity !== 'off' ? props.activity : null
   const status = voice.problem
     ? voice.problem
+    : agent.muted
+      ? 'Mic muted for Jarvis. Say “Jarvis, unmute yourself”.'
     : on && !ready
       ? 'Loading speech models…'
       : activity === 'hearing' || activity === 'speaking'
@@ -78,6 +81,11 @@ export function Agent(props: Props) {
           >
             <i /> {on ? 'On' : 'Off'}
           </button>
+          {agent.muted && (
+            <button className="on" onClick={() => send({ type: 'agent_unmute' })}>
+              Unmute Jarvis
+            </button>
+          )}
           {on && (
             <button className={voice.muted ? 'on' : ''} aria-pressed={voice.muted} onClick={voice.toggleMute}>
               {voice.muted ? 'Unmute' : 'Mute'}
@@ -86,12 +94,23 @@ export function Agent(props: Props) {
           <button className={settingAudio ? 'on' : ''} aria-expanded={settingAudio} onClick={() => setSettingAudio(!settingAudio)}>
             Audio
           </button>
-          <button aria-haspopup="dialog" onClick={openWords}>
+          <button aria-haspopup="dialog" onClick={() => openDialog('words')}>
             Words
           </button>
+          {props.clips && (
+            <button aria-haspopup="dialog" onClick={() => openDialog('clips')}>
+              Clips
+            </button>
+          )}
         </div>
+        {props.clips?.on && (
+          <button className="clips-on" aria-haspopup="dialog" onClick={() => openDialog('clips')}>
+            ● Audio log is on
+          </button>
+        )}
       </div>
-      {teaching && <Words settings={audio.settings} online={online} onClose={closeWords} />}
+      {dialog === 'words' && <Words settings={audio.settings} online={online} onClose={closeDialog} />}
+      {dialog === 'clips' && <Clips online={online} speaker={audio.settings.speaker} onClose={closeDialog} />}
       {settingAudio && <AudioPanel audio={audio} live={voice.mic} voiceOn={on} muted={voice.muted} />}
       {talked && !settingAudio && (
         <div className="said" ref={log} aria-live="polite">
@@ -100,6 +119,14 @@ export function Agent(props: Props) {
           ))}
         </div>
       )}
+      {agent.asks?.map(ask => (
+        <div key={ask.request_id} className="agent-ask" role="alert">
+          <strong>Jarvis asks to use {ask.tool}</strong>
+          <pre>{ask.input}</pre>
+          <button onClick={() => send({ type: 'agent_decide', request_id: ask.request_id, allow: true })}>Allow</button>
+          <button onClick={() => send({ type: 'agent_decide', request_id: ask.request_id, allow: false })}>Deny</button>
+        </div>
+      ))}
       <form
         onSubmit={event => {
           event.preventDefault()

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import * as clipLog from './clips/server'
+import { addTodo } from './todos/fromJarvis'
 import { initial, reduce } from './state'
 import { edits } from './table/edits'
-import { addTodo } from './todos/fromJarvis'
 import type { CanvasEvent } from './types'
 import * as ownWords from './words/server'
 
@@ -47,6 +48,7 @@ export function useServer() {
         setOnline(true)
         const data = JSON.parse(event.data)
         if (String(data.type).startsWith('words_')) ownWords.receive(data)
+        else if (String(data.type).startsWith('clips_') && data.type !== 'clips_status') clipLog.receive(data)
         else if (String(data.type).startsWith('table_')) edits.receive(data)
         else if (String(data.type).startsWith('canvas_')) canvas.current?.(data)
         else if (data.type === 'todo_add') ws.send(JSON.stringify(addTodo(data)))
@@ -72,6 +74,7 @@ export function useServer() {
 
   useEffect(() => edits.connect(send), [send])
   useEffect(() => ownWords.connect(send), [send])
+  useEffect(() => clipLog.connect(send), [send])
 
   return { state, dispatch, send, online, canvas }
 }

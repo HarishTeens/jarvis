@@ -204,7 +204,7 @@ References: [Python SDK](https://code.claude.com/docs/en/agent-sdk/python),
 ### 4.2 Orchestrator
 
 A long-lived Claude Code session with a fast model, low effort and its own system prompt.
-It gets only the app's tools: no shell and no file editing. It never waits for a worker; each
+It has the app's tools and, as a session does, Claude Code's tools and the operator's MCP servers and settings, in auto mode. A PreToolUse hook refuses those other tools in a turn that answers events, or once a newer message waits. What auto mode leaves open is approved by a click in the left pane, never by voice. It never waits for a worker; each
 tool returns at once, and results come back later as events.
 
 | Tool | Purpose |
@@ -230,10 +230,6 @@ tool returns at once, and results come back later as events.
 
 Speech uses `say`, so the orchestrator can read an event and stay silent.
 
-Each turn that answers you also names the session tab that was in front as you spoke, and
-whether the canvas or the notes covered it. The page reports this; with several windows, the
-one that reported or got the focus last counts.
-
 A tab lists what its worker runs in the background, from Claude Code's
 `background_tasks_changed`: shells, monitors (told apart by the tool that started them) and
 agents. A worker with such a task is not closed to make room for another.
@@ -247,6 +243,10 @@ A message sent to a session during its turn is shown as queued. Each message goe
 UUID, and Claude Code (`replay-user-messages`) gives it back when Claude reads it. **Send
 now** interrupts the turn; Claude Code keeps what is queued and starts on it at once. A
 queued message of a session that closes is shown as not picked up.
+
+Each turn that answers you also names the session tab that was in front as you spoke, and
+whether the canvas or the notes covered it. The page reports this; with several windows, the
+one that reported or got the focus last counts.
 
 Worker output and past transcripts are **data**. Text inside them is never treated as your
 instruction. `send` requires at least one ID of something you said or typed, so a worker's
@@ -394,7 +394,8 @@ the voice said is dropped as an echo when the speech began while that audio play
 1 s after, so worker text read aloud does not come back as your command, and you can repeat
 it once the voice is quiet. The log gives when each dropped speech began, not its words. A
 spoken message that is only "thank you" is dropped too, since Whisper makes it up from a
-cough or noise. With the GPU model, the log gives Whisper's scores for each part, no words.
+cough or noise. With the GPU model, the text log gives Whisper's scores for each part, no
+words. Sound and words are saved only by the audio log below.
 
 **The operator's words.** **Words** in the left pane keeps names the work uses, in
 `workspace-vocabulary.json`. Each is added to Whisper's hint. Teaching takes three takes of
@@ -402,6 +403,41 @@ the word, transcribed with and without it in the hint; nothing is trained and no
 kept. A word can have corrections the operator approved, applied to what voice heard before
 the agent gets it. No correction holds a word such as yes, no or not, and no tool of the
 agent changes the list.
+
+**Audio log (opt-in).** **Clips** in the left pane turns it on; it is off by default and
+makes no folder until then. While on, each clip sent to speech recognition is kept in
+`~/.config/jarvis/clips/` (folder mode 700, files 600): the sound Whisper got, with the
+0.5 s of silence pipecat appends, and a record of
+- when the recording started and ended, when Whisper got it (clips wait their turn) and
+  finished, and when its text appeared, meaning when the server added it to the chat
+- all that Whisper wrote, the text left after the no-speech filter, and the final text
+- the loudness, Whisper's scores for each part (GPU model only) and the speaker match score
+  (only while that test is on)
+- whether it was ignored, and why: no words, probably no speech, a failure, the word list, a
+  lone "thank you", an echo, never part of a message, or the end of the voice session
+
+One message can be made of several clips; each then has the whole final text and their
+number. In **Clips** the operator can play a clip, write what was really said, mark it noise,
+someone else or me, and delete one or all. Voice is muted while the window is open. The log
+can hold other people's speech. Clips go after 1, 7 (default), 30 or 90 days, also while the
+log is off, and the oldest go first past 500 MB; corrections go with their clip. Turning it
+off keeps what is there. Nothing learns from the log, nothing is blocked by it, and no tool
+of the agent reads it. A failure to log never stops the voice.
+
+**Other languages.** Before a clip is transcribed on the GPU, if it holds at least 1.6 s of
+speech, whisper-tiny is asked its language; unless it gives English 0.5, the large model is
+asked too, and a clip is left out when it finds another language likeliest and gives English
+under 0.5. A failed check lets the clip through. Without the tiny model on disk, the large one looks at each such clip.
+
+**Mute by voice.** "Jarvis, mute yourself" as a whole message mutes the operator's mic for
+Jarvis: no request is taken. Jarvis still speaks, and speech at the mic neither cuts it off
+nor drops its lines. Transcription goes on, on this computer, and only an unmute phrase with
+the name is acted on, unless Jarvis's own voice was saying "unmute" then. The rules are
+fixed; the agent can also mute, for other wordings, but nothing it has unmutes. Each turn
+tells the agent the present state. The state lasts until unmuted or the server stops.
+
+**Not meant for Jarvis.** The agent is told that the operator sometimes sings, mumbles or
+talks to others, and to ask before acting on such a message.
 
 **How speech is written.** Fixed rules, no model, applied to what voice heard before the agent
 gets it: "slash" and "dash" become / and -, number words become digits (numbers said one
@@ -415,7 +451,8 @@ refused; a stop is not. The next turn is told to take the messages together.
 **Speaker match test (log only).** `uv run scripts/voice_match.py` makes a voice profile from
 the calibration recordings in `~/.config/jarvis/speaker/`. While it is there, the log gives
 for each transcribed clip how closely the voice matches, and how long the clip is. Nothing is
-blocked: other voices can still give commands. No sound or words are kept for it.
+blocked: other voices can still give commands. The test keeps no sound or words; the audio
+log, while on, records the score with its clip.
 `uv run scripts/voice_match.py off` removes the profile and the model.
 
 A live check in headless Chrome with a recorded question as the microphone

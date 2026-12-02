@@ -38,8 +38,9 @@ from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
 from pipecat.workers.runner import WorkerRunner
 
 from .. import engines, services, settings
-from . import dictation, speaker
+from . import dictation, muting, speaker
 from . import stt as recognition
+from .cliplog import ClipLog, Recorder
 from .hub import Hub
 from .orchestrator import Orchestrator
 from .speech import Speech
@@ -174,11 +175,69 @@ class Timing:
             logger.info("voice: {} {:.1f}s after speech end", what, time.monotonic() - self._ended)
 
 
+async def deliver(
+    agent: Orchestrator,
+    speech: Speech | None,
+    recorder: Recorder | None,
+    timing: Timing,
+    text: str,
+    began: float,
+) -> None:
+    """What voice heard in one turn goes to the orchestrator, unless it is not the operator's
+    request. The audio log, when it is on, learns which of the two happened."""
+    if not text:
+        return
+    timing.mark("transcript ready")
+    clips = recorder.take(text) if recorder is not None else []
+
+    def ignore(reason: str) -> None:
+        if recorder is not None:
+            recorder.dropped(clips, reason)
+
+    words = agent.vocabulary
+    if recognition.from_the_list(text, words.hint()):
+        logger.info("voice: dropped a piece of the word list")
+        ignore("a piece of the word list")
+        return
+    if recognition.lone_thanks(text):
+        logger.info("voice: dropped a lone thank you")
+        ignore("a lone thank you")
+        return
+    if speech is not None and (echo := speech.echo(text, began)):
+        logger.info("voice: dropped an echo of the agent's own voice: {}", echo)
+        ignore("an echo of Jarvis's own voice")
+        return
+    if agent.muted:
+        own = speech is not None and speech.just_said("unmute", began)
+        if muting.asks_to_unmute(text, muted=True) and not own:
+            await agent.set_muted(False)
+            ignore("the request to unmute")
+        else:  # not logged and not sent: the operator is not talking to Jarvis
+            ignore("Jarvis was muted")
+        return
+    if muting.asks_to_mute(text):
+        await agent.set_muted(True)
+        ignore("the request to mute")
+        return
+    if muting.asks_to_unmute(text, muted=False):
+        ignore("a request to unmute, and Jarvis was not muted")
+        return
+    text, corrected = words.correct(text)
+    if corrected:
+        logger.info("voice: {} of your corrections applied", corrected)
+    # signs for "slash" and "dash", digits for numbers, and the ticket format
+    text = dictation.written(text, [e["word"] for e in words.entries])
+    await agent.hear(text)
+    if recorder is not None:
+        recorder.shown(clips, text)
+
+
 class Voice:
     """One voice connection at a time; a new one replaces the old."""
 
-    def __init__(self, hub: Hub, agent: Orchestrator) -> None:
-        self._hub, self._agent = hub, agent
+    def __init__(self, hub: Hub, agent: Orchestrator, clips: ClipLog | None = None) -> None:
+        self._hub, self._agent, self._clips = hub, agent, clips
+        self._telling: set[asyncio.Task[None]] = set()
         self._requests = SmallWebRTCRequestHandler()
         self._session: asyncio.Task[None] | None = None
 
@@ -193,6 +252,11 @@ class Voice:
         request = SmallWebRTCRequest.from_dict(dict(body))
         return await self._requests.handle_web_request(request, connected)
 
+    def _clips_changed(self) -> None:
+        task = asyncio.create_task(self._hub.broadcast({"type": "clips_changed"}))
+        self._telling.add(task)
+        task.add_done_callback(self._telling.discard)
+
     async def stop(self) -> None:
         session, self._session = self._session, None
         if session is not None and not session.done():
@@ -201,6 +265,7 @@ class Voice:
 
     async def _run(self, connection: Any, env: Mapping[str, str]) -> None:
         speech: Speech | None = None
+        recorder: Recorder | None = None
         try:
             transport = SmallWebRTCTransport(
                 webrtc_connection=connection,
@@ -211,6 +276,9 @@ class Voice:
             matcher = await asyncio.to_thread(speaker.load, settings.CONFIG_DIR / "speaker")
             if matcher is not None:  # a test: it logs how well each voice matches
                 stt = speaker.watched(stt, matcher)
+            if self._clips is not None:  # it saves nothing while the audio log is off
+                recorder = Recorder(self._clips, self._clips_changed)
+                stt = recorder.tap(stt)
             tts = await asyncio.to_thread(services.tts, service("tts", env), speed=1.0)
             context = LLMContext()
             analyzer = LoggedTurn(params=SmartTurnParams(stop_secs=FALLBACK_SECONDS))
@@ -238,32 +306,22 @@ class Voice:
 
             speech.cut = cut
 
+            def interruptible(on: bool) -> None:
+                for strategy in turns.user_turn_strategies.start:
+                    strategy._enable_interruptions = on  # pipecat has no public switch
+
+            speech.interruptible = interruptible
+
             @user.event_handler("on_user_turn_stopped")
             async def _on_operator(aggregator: Any, strategy: Any, message: Any) -> None:
                 context.set_messages([])  # the orchestrator holds the conversation
                 text = (message.content or "").strip()
                 began = speech.take_onset() if speech is not None else 0.0
-                if not text:
-                    return
-                timing.mark("transcript ready")
-                if recognition.from_the_list(text, words.hint()):
-                    logger.info("voice: dropped a piece of the word list")
-                    return
-                if recognition.lone_thanks(text):
-                    logger.info("voice: dropped a lone thank you")
-                    return
-                if speech is not None and (echo := speech.echo(text, began)):
-                    logger.info("voice: dropped an echo of the agent's own voice: {}", echo)
-                    return
-                text, corrected = words.correct(text)
-                if corrected:
-                    logger.info("voice: {} of your corrections applied", corrected)
-                # signs for "slash" and "dash", digits for numbers, and the ticket format
-                text = dictation.written(text, [e["word"] for e in words.entries])
-                await self._agent.hear(text)
+                await deliver(self._agent, speech, recorder, timing, text, began)
 
             @transport.event_handler("on_client_connected")
             async def _on_here(transport: object, client: object) -> None:
+                speech.mic(self._agent.muted)
                 self._agent.voice = speech
                 await show("listening")
 
@@ -283,6 +341,8 @@ class Voice:
                 {"type": "error", "text": f"Voice failed: {type(error).__name__}: {error}"}
             )
         finally:
+            if recorder is not None:
+                recorder.close()
             await self._hub.broadcast({"type": "voice", "activity": "off"})
             if speech is not None:
                 speech.close()

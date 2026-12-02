@@ -1,4 +1,4 @@
-import type { Activity, ScratchItem, AgentLine, CanvasEvent, Message, Row, ServerEvent, Tab } from './types'
+import type { Activity, AgentAsk, ClipLog, ScratchItem, AgentLine, CanvasEvent, Message, Row, ServerEvent, Tab } from './types'
 
 export type State = {
   tabs: Tab[]
@@ -7,15 +7,16 @@ export type State = {
   listKey: string
   turns: number // finished turns, so the session list knows when to reload
   errors: string[]
-  agent: { log: AgentLine[]; busy: boolean }
+  agent: { log: AgentLine[]; busy: boolean; muted?: boolean; asks?: AgentAsk[] }
   activity: Activity // who talks, while voice is on
   canvasShown: number // counts the agent's requests to show the canvas
   scratch: { items: ScratchItem[]; current: string; shown: number; fresh: boolean } // fresh: not yet looked at
   focused: number // counts the operator's requests to see a chat, which close the canvas
+  clips: ClipLog | null // the audio log; null when the server has none
   screenWanted: boolean // the server wants to know what is in front
 }
 
-export const initial: State = { tabs: [], active: null, sessions: null, listKey: '', turns: 0, errors: [], agent: { log: [], busy: false }, focused: 0, canvasShown: 0, scratch: { items: [], current: '', shown: 0, fresh: false }, activity: 'off', screenWanted: false }
+export const initial: State = { tabs: [], active: null, sessions: null, listKey: '', turns: 0, errors: [], agent: { log: [], busy: false }, focused: 0, canvasShown: 0, scratch: { items: [], current: '', shown: 0, fresh: false }, activity: 'off', clips: null, screenWanted: false }
 
 export type Action =
   | Exclude<ServerEvent, CanvasEvent>
@@ -44,6 +45,7 @@ export function reduce(state: State, action: Action): State {
       return {
         ...state,
         tabs: action.tabs,
+        clips: null, // its status follows, if this server has the log
         screenWanted: false, // asked for again, if this server can use it
         agent: action.agent,
         scratch: { ...state.scratch, items: action.scratch },
@@ -76,6 +78,12 @@ export function reduce(state: State, action: Action): State {
       }
     case 'screen_wanted':
       return { ...state, screenWanted: true }
+    case 'clips_status':
+      return { ...state, clips: { on: action.on, days: action.days, most_bytes: action.most_bytes } }
+    case 'agent_asks':
+      return { ...state, agent: { ...state.agent, asks: action.asks } }
+    case 'agent_muted':
+      return { ...state, agent: { ...state.agent, muted: action.muted } }
     case 'agent_line':
       return { ...state, agent: { ...state.agent, log: [...state.agent.log, action.line] } }
     case 'voice':

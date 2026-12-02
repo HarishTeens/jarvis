@@ -1,6 +1,7 @@
 """A test of telling the operator's voice from others. It only logs: for each clip that is
 transcribed, how closely the voice matches the operator's profile, and how long the clip is.
-It drops nothing, delays nothing and keeps no sound or words.
+It drops nothing, delays nothing and keeps no sound or words; the audio log, when the
+operator turns it on, also records the score.
 
 It is off until scripts/voice_match.py has made a profile. The profile and the model stay in
 one folder on this computer."""
@@ -68,20 +69,22 @@ class Matcher:
         self._tasks: set[asyncio.Task[None]] = set()
         self._count = 0
 
-    def note(self, audio: bytes, rate: int) -> None:
+    def note(self, audio: bytes, rate: int) -> asyncio.Task[float | None]:
         """Scores a clip of 16-bit sound beside its transcription, which does not wait."""
         self._count += 1
         task = asyncio.create_task(self._log(self._count, audio, rate))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+        return task
 
-    async def _log(self, number: int, audio: bytes, rate: int) -> None:
+    async def _log(self, number: int, audio: bytes, rate: int) -> float | None:
         try:
-            await asyncio.to_thread(self.score, number, audio, rate)
+            return await asyncio.to_thread(self.score, number, audio, rate)
         except Exception as error:  # a test must never disturb the voice
             logger.warning("voice: speaker match {} failed: {}", number, type(error).__name__)
+            return None
 
-    def score(self, number: int, audio: bytes, rate: int) -> None:
+    def score(self, number: int, audio: bytes, rate: int) -> float | None:
         if rate != RATE:
             raise ValueError(f"rate: expected {RATE}, got {rate}")
         sound = np.frombuffer(audio, dtype=np.int16).astype(np.float32) / 32768
@@ -89,7 +92,7 @@ class Matcher:
         lengths = f"{len(said) / RATE:.1f}s of speech in a {len(sound) / RATE:.1f}s clip"
         if len(said) < SHORTEST_SECONDS * RATE:
             logger.info("voice: speaker match {}: too short to score, {}", number, lengths)
-            return
+            return None
         match = float(self._embed(said) @ self._voice)
         side = "at or above" if match >= CUT_OFF else "below"
         logger.info(
@@ -100,6 +103,7 @@ class Matcher:
             CUT_OFF,
             lengths,
         )
+        return match
 
 
 def load(folder: Path) -> Matcher | None:
@@ -122,7 +126,7 @@ def watched(service: STTService, matcher: Matcher) -> STTService:
     run = service.run_stt
 
     async def run_stt(audio: bytes) -> AsyncGenerator[Frame | None, None]:
-        matcher.note(audio, service.sample_rate)
+        service.last_match = matcher.note(audio, service.sample_rate)  # type: ignore[attr-defined]
         async for frame in run(audio):
             yield frame
 

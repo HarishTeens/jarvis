@@ -21,6 +21,7 @@ from pipecat.utils.time import time_now_iso8601
 
 from .. import services, settings
 from ..calibration import MLX_TURBO, RATE, VOCABULARY, words
+from . import language
 
 NO_SPEECH = 0.6  # a part this likely to hold no speech is left out
 ECHO_WORDS = 5  # shorter phrases of the list, such as "pull request, auto mode", can be meant
@@ -65,8 +66,14 @@ def use_mlx(env: Mapping[str, str]) -> bool:
     return True
 
 
-def transcribe(sound: np.ndarray, scores: bool = True, hint: str = VOCABULARY) -> str:
-    """Blocks. The sound is mono floats at 16 kHz."""
+def transcribe(
+    sound: np.ndarray,
+    scores: bool = True,
+    hint: str = VOCABULARY,
+    detail: dict[str, Any] | None = None,
+) -> str:
+    """Blocks. The sound is mono floats at 16 kHz. `detail` receives all that Whisper wrote
+    and the scores of each part, for the audio log."""
     import mlx_whisper
 
     with _gpu:
@@ -92,6 +99,20 @@ def transcribe(sound: np.ndarray, scores: bool = True, hint: str = VOCABULARY) -
                 segment["avg_logprob"],
                 "kept" if kept else "left out",
             )
+    if detail is not None:
+        detail["raw"] = " ".join(s["text"].strip() for s in found["segments"]).strip()
+        detail["segments"] = [
+            {
+                "start": round(float(s["start"]), 2),
+                "end": round(float(s["end"]), 2),
+                "text": s["text"].strip(),
+                "no_speech": round(float(s["no_speech_prob"]), 3),
+                "logprob": round(float(s["avg_logprob"]), 3),
+                "repetition": round(float(s.get("compression_ratio", 0.0)), 2),
+                "kept": bool(s["no_speech_prob"] < NO_SPEECH),
+            }
+            for s in found["segments"]
+        ]
     if scores and not found["segments"]:
         logger.info("voice: Whisper found no part with words, so there are no scores")
     return " ".join(parts).strip()
@@ -154,16 +175,36 @@ def create(
         return timed(built)
     from pipecat.services.whisper.stt import WhisperSTTServiceMLX
 
+    try:
+        full: language.Judge | None = language.judge(MLX_TURBO)
+    except Exception as error:
+        logger.warning("voice: no language check: {}", type(error).__name__)
+        full = None
+    try:
+        quick: language.Judge | None = language.judge(language.TINY)
+    except Exception:  # not on this computer: the large model looks at every clip
+        quick = None
+
+    def foreign(sound: np.ndarray) -> str:
+        with _gpu:
+            return language.other(sound, quick, full) if full else ""
+
     class OnGPU(WhisperSTTServiceMLX):
         """Pipecat's MLX service takes no word list, so the transcription is our own."""
 
         async def run_stt(self, audio: bytes) -> AsyncGenerator[Frame, None]:
             sound = np.frombuffer(audio, dtype=np.int16).astype(np.float32) / 32768
+            detail: dict[str, Any] = {}
             try:
-                text = await asyncio.to_thread(transcribe, sound, True, hint())
+                if spoken := await asyncio.to_thread(foreign, sound):
+                    logger.info("voice: left out speech that is not English ({})", spoken)
+                    self.last_detail = {"raw": "", "segments": None, "language": spoken}
+                    return
+                text = await asyncio.to_thread(transcribe, sound, True, hint(), detail)
             except Exception as error:
                 yield ErrorFrame(error=f"Speech recognition failed: {type(error).__name__}")
                 return
+            self.last_detail = detail
             if text:
                 yield TranscriptionFrame(text, self._user_id, time_now_iso8601(), None)
 

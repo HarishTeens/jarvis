@@ -20,6 +20,7 @@ export function Sidebar(props: Props) {
         activity={props.state.activity}
         send={props.send}
         online={props.online}
+        clips={props.state.clips}
       />
       <Sessions {...props} />
     </aside>

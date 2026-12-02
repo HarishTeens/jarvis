@@ -140,6 +140,19 @@ header { gap: 12px; } header span { min-width: 0; overflow: hidden; white-space:
 .teach ol small { display: block; } .teach .prompt { font-size: 15px; }
 .teach .record { padding: 8px 22px; font-size: 15px; } .teach .record.on { border-color: var(--bad); color: var(--bad); }
 .words-end { display: flex; gap: 6px; justify-content: flex-end; width: 100%; }
+.words.clips { width: min(860px, 100%); height: calc(100vh - 32px); }
+.clips-settings, .clips-count, .clip-top, .clip-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.clips-settings { gap: 16px; margin-top: 10px; } .clips-count { justify-content: space-between; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.switch.recording { border-color: var(--bad); } .controls { flex-wrap: wrap; justify-content: center; }
+.clips-on { align-self: center; font-size: 12px; color: var(--bad); border-color: var(--bad); border-radius: 12px; padding: 0 10px; flex-shrink: 0; }
+.clip-list { list-style: none; padding: 0; margin: 0 0 8px; }
+.clip { padding: 10px 0; border-bottom: 1px solid var(--line); } .clip p { margin: 4px 0; overflow-wrap: anywhere; } .clip p b { color: var(--dim); font-weight: 500; margin-right: 6px; }
+.clip .outcome { font-weight: 600; } .clip.ignored .outcome { color: var(--warn); } .clip .corrected { color: var(--accent); }
+.clip dl { display: grid; grid-template-columns: max-content 1fr; gap: 0 12px; margin: 6px 0; font-size: 13px; } .clip dt { color: var(--dim); } .clip dd { margin: 0; }
+.clip details { font-size: 13px; } .clip summary { cursor: pointer; color: var(--dim); }
+.clip table { width: 100%; border-collapse: collapse; margin: 4px 0; } .clip th, .clip td { text-align: left; padding: 2px 8px 2px 0; vertical-align: top; border-bottom: 1px solid var(--line); }
+.clip-tools { margin-top: 6px; } .clip-tools > span { display: flex; gap: 4px; margin-left: 8px; } .clip-delete { margin-left: auto; }
+.words .clip form textarea { flex: 1 1 100%; resize: vertical; } .words .clip form small { flex-basis: 100%; }
 .tasks { border-top: 1px solid var(--line); padding: 6px max(16px, calc((100% - 900px) / 2)); font-size: 12px; max-height: 30%; overflow-y: auto; flex-shrink: 0; }
 .tasks summary { cursor: pointer; color: var(--dim); } .tasks ul { list-style: none; margin: 4px 0 0; padding: 0; }
 .tasks li { display: flex; gap: 8px; align-items: baseline; padding: 2px 0; min-width: 0; } .tasks .kind { color: var(--accent); min-width: 52px; }
@@ -148,3 +161,5 @@ header { gap: 12px; } header span { min-width: 0; overflow: hidden; white-space:
 .attached { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 8px max(16px, calc((100% - 900px) / 2)) 0; }
 .attached figure { position: relative; margin: 0; } .attached img { height: 64px; max-width: 120px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); display: block; }
 .attached figure button { position: absolute; top: -6px; right: -6px; padding: 0 5px; line-height: 16px; border-radius: 10px; } .attached .failure { margin: 0; }
+.agent-ask { border: 1px solid var(--warn); border-radius: 6px; padding: 6px 8px; font-size: 12px; flex-shrink: 0; }
+.agent-ask pre { margin: 6px 0; max-height: 120px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; } .agent-ask button { margin-right: 6px; }

@@ -269,6 +269,10 @@ class FakeSpeech:
     def __init__(self):
         self.epoch, self.lines, self.replies = 0, [], []
         self.taken = 0
+        self.deaf = False
+
+    def mic(self, muted):
+        self.deaf = muted
 
     async def took_message(self):
         self.taken += 1

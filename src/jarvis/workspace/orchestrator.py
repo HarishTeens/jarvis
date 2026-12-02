@@ -12,7 +12,7 @@ import json
 import shutil
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
@@ -20,6 +20,8 @@ from typing import Any, Protocol
 from claude_agent_sdk import (
     ClaudeAgentOptions,
     ClaudeSDKClient,
+    HookMatcher,
+    PermissionResultAllow,
     PermissionResultDeny,
     ResultMessage,
     create_sdk_mcp_server,
@@ -41,6 +43,14 @@ from .vocabulary import Vocabulary
 
 MODEL = "haiku"
 SERVER = "app"
+MUTED = "Their mic is muted for you: voice requests are ignored. You still speak with say."
+NOT_MUTED = "Their mic is on, whatever happened before: you hear them. Use say as ever."
+APPROVAL_SECONDS = 300.0  # a request nobody answers is refused
+APPROVAL_CHARS = 20_000  # of what a tool was given: what is approved must be seen
+# tools of Claude Code that ask through a screen Jarvis does not have
+NOT_FOR_JARVIS = ("AskUserQuestion", "EnterPlanMode", "ExitPlanMode")
+# a command that runs longer than this holds up the voice: long work belongs to a session
+BASH_ENV = {"BASH_DEFAULT_TIMEOUT_MS": "30000", "BASH_MAX_TIMEOUT_MS": "120000"}
 PROMPT = Path(__file__).parent / "orchestrator.md"
 BROWSER_TABS = 5  # that one turn can open
 RECENT_UTTERANCES = 6  # an older message can no longer be sent on
@@ -163,6 +173,10 @@ class Orchestrator:
         self.log: list[dict[str, Any]] = saved(chat) if chat else []
         self._unheard: set[str] = set()  # chat lines that no turn has taken yet
         self.busy = False
+        self.muted = False  # the mic is muted: voice takes no request until unmuted
+        self._ever_muted = False  # from then on the model is told how it is, each time
+        # tool uses of Jarvis that wait for a click: id: (what the page shows, the answer)
+        self._asks: dict[str, tuple[dict[str, Any], asyncio.Future[bool]]] = {}
         self.voice: Speech | None = None  # set while a voice client is connected
         self._epoch: int | None = None  # of the speech, when the turn that runs now began
         self._make_brain = brain
@@ -194,6 +208,8 @@ class Orchestrator:
         text = text.strip()
         if not text:
             return
+        # what waits for approval is about an older message, and would hold this one up
+        self._refuse_asks()
         self._count += 1
         uid = f"u{self._count}"
         self._words[uid] = text
@@ -209,6 +225,83 @@ class Orchestrator:
         self._unheard.add(line_id)
         await self._note("operator", text, line_id)
         self._wake()
+
+    # what Claude Code's own tools and the operator's MCP servers need
+
+    @property
+    def asks(self) -> list[dict[str, Any]]:
+        return [shown for shown, _ in self._asks.values()]
+
+    def not_allowed(self, name: str) -> str:
+        """Why Jarvis may not use a tool that is not one of the workspace's, now; empty when
+        auto mode is to decide. Text from a session must not be able to make Jarvis act."""
+        if name.startswith(f"mcp__{SERVER}__") or name == "ToolSearch":
+            return ""  # the workspace tools have their own rules
+        if not self._by_operator:
+            return "Refused: use this only when the operator asks. This turn answers events."
+        if self._overtaken():
+            return f"Not run: {SAID_MORE}"
+        return ""
+
+    async def approve(self, tool_name: str, data: dict[str, Any]) -> bool:
+        """Puts what auto mode did not decide itself on screen. Only a click answers: speech
+        is often misheard, and may be another person's."""
+        if not self._by_operator or self._overtaken():
+            return False
+        request_id = str(uuid.uuid4())
+        shown = {
+            "request_id": request_id,
+            "tool": tool_name,
+            "input": clip(
+                str(data.get("command") or json.dumps(data, default=str)), APPROVAL_CHARS
+            ),
+        }
+        answer: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+        self._asks[request_id] = (shown, answer)
+        await self.hub.broadcast({"type": "agent_asks", "asks": self.asks})
+        if self.voice is not None:
+            self.voice.say("I need your approval on screen.", epoch=self._epoch, reply=True)
+        try:
+            return await asyncio.wait_for(answer, APPROVAL_SECONDS)
+        except TimeoutError:
+            return False
+        finally:
+            self._asks.pop(request_id, None)
+            await self.hub.broadcast({"type": "agent_asks", "asks": self.asks})
+
+    def decide(self, request_id: str, allow: bool) -> None:
+        _, answer = self._asks.get(request_id, (None, None))
+        if answer is not None and not answer.done():
+            answer.set_result(allow)
+
+    def _refuse_asks(self) -> None:
+        for _, answer in self._asks.values():
+            if not answer.done():
+                answer.set_result(False)
+
+    async def set_muted(self, muted: bool) -> None:
+        """Only the operator's own voice or click comes here: no tool does."""
+        if muted == self.muted:
+            return
+        self.muted = muted
+        self._ever_muted = True
+        if self.voice is not None:
+            self.voice.mic(muted)  # only what it hears: it speaks as before
+            self.voice.say("Mic muted." if muted else "Mic on.", reply=True)
+        how = 'Mic muted. Say "Jarvis, unmute yourself".'
+        await self._note("status", how if muted else "Mic on.")
+        await self.hub.broadcast({"type": "agent_muted", "muted": muted})
+
+    async def mute(self) -> str:
+        """Mutes, for a request worded so that the fixed rules did not take it. Muting only
+        takes away, so the model may do it; unmuting stays the operator's alone."""
+        self._operator_only()
+        self._not_overtaken("muted")
+        if self.muted:
+            return "Already muted."
+        self._spoke = True
+        await self.set_muted(True)
+        return "Muted, and they were told. Say nothing."
 
     def typed(self, tab_id: str, text: str) -> None:
         """The operator typed into a tab. Context for the next turn; it wakes nothing."""
@@ -333,6 +426,9 @@ class Orchestrator:
     def _next(self) -> tuple[str, bool]:
         """The operator goes first and alone; events that wait are merged into one message."""
         parts = [f"Time: {datetime.now().astimezone():%A %Y-%m-%d %H:%M %Z}"]
+        if self._ever_muted:
+            # unmuting never reaches the model, so what it remembers is no guide
+            parts.append(f"<voice>{MUTED if self.muted else NOT_MUTED}</voice>")
         if self._typed:
             parts.append("<typed>\n" + "\n".join(self._typed) + "\n</typed>")
             self._typed = []
@@ -1078,6 +1174,11 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
             board="A board name, to switch to or create it.",
         ),
     ),
+    "mute": (
+        "Mutes their microphone for you: voice takes no request until they unmute. You still "
+        "speak. Only when the operator asks, in any words. You cannot unmute.",
+        _schema(),
+    ),
     "say": (
         "Says a line to the operator. The only way they hear you.",
         _schema(
@@ -1144,15 +1245,34 @@ class RequestTimes:
             self._since = now
 
 
+def prompt(env: Mapping[str, str]) -> str:
+    """The orchestrator's instructions, with the operator's name when the settings give it."""
+    text = PROMPT.read_text(encoding="utf-8")
+    name = " ".join(env.get("JARVIS_OPERATOR_NAME", "").split())
+    if name and len(name) <= 40 and all(c.isalpha() or c in " .'-" for c in name):
+        text += f"\nThe operator's name is {name}.\n"
+    return text
+
+
 class SdkBrain:
     def __init__(self, client: ClaudeSDKClient) -> None:
         self._client = client
 
     @classmethod
     async def start(cls, orchestrator: Orchestrator, *, model: str, folder: Path) -> SdkBrain:
-        async def refuse(name: str, data: dict[str, Any], context: Any) -> Any:
-            return PermissionResultDeny(message="The orchestrator has only the workspace tools.")
+        async def ask(name: str, data: dict[str, Any], context: Any) -> Any:
+            if await orchestrator.approve(name, data):
+                return PermissionResultAllow(updated_input=data)
+            return PermissionResultDeny(message="The operator did not approve it.")
 
+        async def gate(data: Any, tool_use_id: str | None, context: Any) -> Any:
+            reason = orchestrator.not_allowed(str(data["tool_name"]))
+            if not reason:
+                return {}
+            decision = {"hookEventName": "PreToolUse", "permissionDecision": "deny"}
+            return {"hookSpecificOutput": decision | {"permissionDecisionReason": reason}}
+
+        server = create_sdk_mcp_server(SERVER, tools=sdk_tools(orchestrator))
         folder.mkdir(parents=True, exist_ok=True)
         client = ClaudeSDKClient(
             ClaudeAgentOptions(
@@ -1160,15 +1280,16 @@ class SdkBrain:
                 cli_path=shutil.which("claude"),
                 model=model,
                 effort="low",
-                system_prompt=PROMPT.read_text(encoding="utf-8"),
-                tools=[],  # no shell, files or web
-                mcp_servers={SERVER: create_sdk_mcp_server(SERVER, tools=sdk_tools(orchestrator))},
-                strict_mcp_config=True,
+                system_prompt=prompt(settings.environment()),
+                # the tools, MCP servers, settings and auto mode a session has, as the
+                # operator chose. Its own tools stay loaded when the rest are found by search.
+                mcp_servers={SERVER: server | {"alwaysLoad": True}},
                 allowed_tools=[f"mcp__{SERVER}__{name}" for name in TOOLS],
-                setting_sources=[],  # no user plugins, hooks or allow rules
-                permission_mode="default",
-                can_use_tool=refuse,
-                env={"ENABLE_TOOL_SEARCH": "false"},
+                disallowed_tools=list(NOT_FOR_JARVIS),
+                permission_mode="auto",
+                can_use_tool=ask,
+                hooks={"PreToolUse": [HookMatcher(hooks=[gate])]},
+                env={"JARVIS_LINK": "0"} | BASH_ENV,
                 include_partial_messages=True,  # for the time of each request
                 # its conversation is not a session of the operator's work
                 extra_args={"no-session-persistence": None},
