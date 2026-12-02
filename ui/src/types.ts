@@ -2,7 +2,8 @@ export type Block =
   | { type: 'text'; text: string }
   | { type: 'tool'; id: string; name: string; input: unknown; result?: string; error?: boolean }
 
-export type Message = { id: string; role: 'user' | 'assistant'; blocks: Block[]; at: number | null }
+export type Delivery = 'queued' | 'read' | 'dropped' // of a message sent during a turn
+export type Message = { id: string; role: 'user' | 'assistant'; blocks: Block[]; at: number | null; delivery?: Delivery }
 
 export type Question = {
   question: string
@@ -79,6 +80,7 @@ export type ServerEvent =
   | { type: 'focus'; id: string; show?: boolean }
   | { type: 'sessions'; key: string; sessions: Row[] }
   | { type: 'message'; id: string; message: Message }
+  | { type: 'delivery'; id: string; message_id: string; delivery: Delivery }
   | { type: 'delta'; id: string; text: string }
   | { type: 'tool_result'; id: string; tool_id: string; text: string; error: boolean }
   | { type: 'turn_end'; id: string; error: string }

@@ -90,6 +90,8 @@ async def command(hub: Hub, agent: Orchestrator, data: dict[str, Any], reply: An
             agent.typed(str(data["id"]), str(data["text"]))
         case "agent":
             await agent.hear(str(data["text"]))
+        case "send_now":
+            await hub.send_now(str(data["id"]), str(data["message_id"]))
         case "interrupt":
             await hub.interrupt(str(data["id"]))
         case "stop_all":

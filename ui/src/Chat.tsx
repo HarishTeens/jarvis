@@ -74,6 +74,21 @@ export function Chat({ tab, send }: { tab: Tab; send: Send }) {
             {message.blocks.map((block, i) =>
               block.type === 'text' ? <Text key={i} text={block.text} /> : <Tool key={block.id} block={block} />,
             )}
+            {message.delivery === 'queued' && (
+              <div className="delivery" role="status">
+                <span>Queued: Claude has not read it yet</span>
+                <button
+                  title="Stops what Claude is doing, so that it reads this at once"
+                  onClick={() => send({ type: 'send_now', id: tab.id, message_id: message.id })}
+                >
+                  Send now
+                </button>
+              </div>
+            )}
+            {message.delivery === 'read' && <div className="delivery">✓ Picked up</div>}
+            {message.delivery === 'dropped' && (
+              <div className="delivery dropped">Not picked up: the session stopped. Send it again.</div>
+            )}
           </article>
         ))}
         {tab.draft && (

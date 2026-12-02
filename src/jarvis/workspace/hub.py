@@ -443,18 +443,21 @@ class Hub:
                 "at": time.time(),
             }
             was_busy = tab.busy
+            if was_busy:
+                message["delivery"] = "queued"  # until Claude reads it
             tab.busy, tab.failed, tab.used = True, "", time.monotonic()
             tab.idle.clear()
             started = time.monotonic()
+            tab.messages.append(message)
             try:
-                await tab.connection.send(note + text)
+                await tab.connection.send(note + text, message["id"])
                 logger.info("worker: message handed over in {:.2f}s", time.monotonic() - started)
             except Exception as error:
                 tab.busy, tab.interrupted = was_busy, bool(note)
+                tab.messages.remove(message)
                 if not was_busy:
                     tab.idle.set()
                 raise HubError(f"Not sent: {type(error).__name__}: {error}") from error
-            tab.messages.append(message)
             await self._emit({"type": "message", "id": tab.id, "message": message})
             await self._changed(tab)
 
@@ -470,6 +473,28 @@ class Hub:
             await asyncio.wait_for(tab.idle.wait(), STOP_SECONDS)
         except TimeoutError:
             raise HubError("The turn did not stop in time.") from None
+
+    async def send_now(self, tab_id: str, message_id: str) -> None:
+        """Has Claude read a queued message at once: the turn that runs is stopped, and
+        Claude Code starts the next one with what waits."""
+        tab = self.tab(tab_id)
+        if tab.connection is None or not tab.busy or not self._queued(tab, message_id):
+            return  # it was read meanwhile, and a stop would cut off the work on it
+        self._refuse(tab, "The operator sent a message to be read now.")
+        await tab.connection.interrupt()
+
+    def _queued(self, tab: Tab, message_id: str = "") -> list[dict[str, Any]]:
+        return [
+            m for m in tab.messages if m.get("delivery") == "queued" and message_id in ("", m["id"])
+        ]
+
+    async def _delivered(self, tab: Tab, message: dict[str, Any], delivery: str) -> None:
+        message["delivery"] = delivery
+        if delivery == "read":  # it goes where Claude read it, as in the transcript
+            tab.messages.remove(message)
+            tab.messages.append(message)
+        event = {"type": "delivery", "id": tab.id, "message_id": message["id"]}
+        await self._emit(event | {"delivery": delivery})
 
     async def stop_all(self) -> None:
         busy = [tab.id for tab in self.tabs.values() if tab.busy]
@@ -534,7 +559,7 @@ class Hub:
         live = [tab for tab in self.tabs.values() if tab.connection is not None]
         if len(live) < self._max:
             return
-        idle = [tab for tab in live if not tab.busy and not tab.asks]
+        idle = [tab for tab in live if not (tab.busy or tab.asks or self._queued(tab))]
         if not idle:
             raise HubError(f"{self._max} workers are busy. Stop one or wait.")
         oldest = min(idle, key=lambda tab: tab.used)
@@ -546,6 +571,8 @@ class Hub:
         connection, tab.connection = tab.connection, None
         tab.busy, tab.draft = False, ""
         tab.idle.set()
+        for message in self._queued(tab):
+            await self._delivered(tab, message, "dropped")
         if connection is not None:
             await connection.close()
             await self._save_title(tab)  # the worker writes as it closes
@@ -589,6 +616,9 @@ class Hub:
         elif kind == "tool_result":
             history.attach(tab.messages, event["id"], event["text"], event["error"])
             await self._emit(event | {"id": tab.id, "tool_id": event["id"]})
+        elif kind == "picked_up":
+            for message in self._queued(tab, str(event["id"])):
+                await self._delivered(tab, message, "read")
         elif kind == "turn_start":
             tab.busy = True
             tab.idle.clear()
@@ -616,6 +646,8 @@ class Hub:
             tab.connection, tab.busy, tab.draft = None, False, ""
             tab.failed = event["error"] or "The session ended."
             tab.idle.set()
+            for message in self._queued(tab):
+                await self._delivered(tab, message, "dropped")
             if was_busy:
                 await self._emit(
                     {"type": "turn_end", "id": tab.id, "error": tab.failed, "interrupted": False}

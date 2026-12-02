@@ -109,6 +109,17 @@ export function reduce(state: State, action: Action): State {
         messages: [...tab.messages, action.message],
         draft: action.message.role === 'assistant' ? '' : tab.draft,
       }))
+    case 'delivery':
+      return change(state, action.id, tab => {
+        const found = tab.messages.find(m => m.id === action.message_id)
+        if (!found) return tab
+        const now = { ...found, delivery: action.delivery }
+        const messages =
+          action.delivery === 'read'
+            ? [...tab.messages.filter(m => m !== found), now] // where Claude read it
+            : tab.messages.map(m => (m === found ? now : m))
+        return { ...tab, messages }
+      })
     case 'delta':
       return change(state, action.id, tab => ({ ...tab, draft: tab.draft + action.text }))
     case 'tool_result':

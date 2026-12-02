@@ -7,7 +7,7 @@ import asyncio
 import json
 import shutil
 import subprocess
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -41,7 +41,11 @@ class Opening:
 
 
 class Connection(Protocol):
-    async def send(self, text: str) -> None: ...
+    async def send(self, text: str, message_id: str) -> None:
+        """message_id: a UUID, which a picked_up event gives back when Claude reads the
+        message. One sent during a turn waits until then."""
+        ...
+
     async def interrupt(self) -> None: ...
     async def set_model(self, model: str | None) -> None:
         """None: the model a session has with no choice."""
@@ -90,8 +94,12 @@ def events(message: Any) -> list[Event]:
         if not shown:
             return used
         return [*used, {"type": "assistant", "id": message.uuid, "blocks": shown}]
-    if isinstance(message, UserMessage) and isinstance(message.content, list):
-        return [
+    if isinstance(message, UserMessage):
+        # Claude Code gives each message back, with its id, when Claude reads it
+        read = [{"type": "picked_up", "id": message.uuid}] if message.uuid else []
+        if not isinstance(message.content, list):
+            return read
+        return read + [
             {
                 "type": "tool_result",
                 "id": block.tool_use_id,
@@ -135,8 +143,17 @@ class SdkConnection:
         except Exception as error:  # the process can die in many ways; the tab must say so
             await self._on_event({"type": "closed", "error": f"{type(error).__name__}: {error}"})
 
-    async def send(self, text: str) -> None:
-        await self._client.query(text)
+    async def send(self, text: str, message_id: str) -> None:
+        async def one() -> AsyncIterator[dict[str, Any]]:
+            yield {
+                "type": "user",
+                "uuid": message_id,
+                "session_id": "default",
+                "parent_tool_use_id": None,
+                "message": {"role": "user", "content": text},
+            }
+
+        await self._client.query(one())
 
     async def interrupt(self) -> None:
         await self._client.interrupt()
@@ -176,6 +193,7 @@ class SdkDriver:
                 permission_mode="auto",
                 can_use_tool=can_use_tool,
                 include_partial_messages=True,
+                extra_args={"replay-user-messages": None},  # says when a message is read
                 system_prompt={"type": "preset", "preset": "claude_code"},
                 env={"JARVIS_LINK": "0"},
             )

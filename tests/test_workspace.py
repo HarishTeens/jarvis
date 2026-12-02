@@ -15,14 +15,17 @@ class FakeConnection:
         self.on_event, self.ask = on_event, ask
         self.sent, self.closed = [], False
         self.model_changes = []
+        self.ids, self.interrupts = [], 0
 
     async def set_model(self, model):
         self.model_changes.append(model)
 
-    async def send(self, text):
+    async def send(self, text, message_id):
         self.sent.append(text)
+        self.ids.append(message_id)
 
     async def interrupt(self):
+        self.interrupts += 1
         await self.on_event({"type": "turn_end", "interrupted": True, "error": ""})
 
     async def close(self):

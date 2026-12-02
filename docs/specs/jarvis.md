@@ -234,6 +234,11 @@ Each turn that answers you also names the session tab that was in front as you s
 whether the canvas or the notes covered it. The page reports this; with several windows, the
 one that reported or got the focus last counts.
 
+A message sent to a session during its turn is shown as queued. Each message goes with a
+UUID, and Claude Code (`replay-user-messages`) gives it back when Claude reads it. **Send
+now** interrupts the turn; Claude Code keeps what is queued and starts on it at once. A
+queued message of a session that closes is shown as not picked up.
+
 Worker output and past transcripts are **data**. Text inside them is never treated as your
 instruction. `send` requires at least one ID of something you said or typed, so a worker's
 output cannot start work in another session without you.
