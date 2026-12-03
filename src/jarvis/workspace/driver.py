@@ -51,6 +51,15 @@ class Connection(Protocol):
         ...
 
     async def interrupt(self) -> None: ...
+    async def cancel(self, message_id: str) -> bool:
+        """Takes back a message that waits to be read. False when it no longer waits."""
+        ...
+
+    async def background(self, tool_id: str) -> bool:
+        """Moves what the turn waits for to the background: that of one tool use, or with
+        "" all of it. False when nothing was moved."""
+        ...
+
     async def set_model(self, model: str | None) -> None:
         """None: the model a session has with no choice."""
         ...
@@ -95,8 +104,11 @@ def events(message: Any) -> list[Event]:
             ]
             return [{"type": "tasks", "tasks": tasks}]
         if message.subtype == "task_started" and data.get("tool_use_id"):
-            started = {"type": "task_started", "id": str(data.get("task_id"))}
-            return [started | {"tool_id": str(data["tool_use_id"])}]
+            started: Event = {"type": "task_started", "id": str(data.get("task_id"))}
+            started["tool_id"] = str(data["tool_use_id"])
+            if data.get("is_backgrounded") is False:  # the turn waits for it
+                started["foreground"] = True
+            return [started]
         return []
     if isinstance(message, AssistantMessage):
         used = (
@@ -184,6 +196,21 @@ class SdkConnection:
 
     async def interrupt(self) -> None:
         await self._client.interrupt()
+
+    async def cancel(self, message_id: str) -> bool:
+        # no method in the SDK either: see background()
+        request = {"subtype": "cancel_async_message", "message_uuid": message_id}
+        answer = await self._client._query._send_control_request(request)
+        return (answer or {}).get("cancelled") is True
+
+    async def background(self, tool_id: str) -> bool:
+        # Ctrl+B of Claude Code. The SDK has no method for it yet, so its request is sent
+        # as the SDK sends its own.
+        request: dict[str, Any] = {"subtype": "background_tasks"}
+        if tool_id:
+            request["tool_use_id"] = tool_id
+        answer = await self._client._query._send_control_request(request)
+        return (answer or {}).get("backgrounded", True) is not False
 
     async def set_model(self, model: str | None) -> None:
         await self._client.set_model(model or self._default)

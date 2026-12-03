@@ -94,6 +94,11 @@ export function Agent(props: Props) {
           <button className={settingAudio ? 'on' : ''} aria-expanded={settingAudio} onClick={() => setSettingAudio(!settingAudio)}>
             Audio
           </button>
+          {agent.bunch === null && (
+            <button title="Jarvis hears all you say before it answers or acts" onClick={() => send({ type: 'agent_bunch_start' })}>
+              Bunch of things
+            </button>
+          )}
           <button aria-haspopup="dialog" onClick={() => openDialog('words')}>
             Words
           </button>
@@ -117,6 +122,15 @@ export function Agent(props: Props) {
           {agent.log.map(line => (
             <p key={line.id} className={line.who}>{line.text}</p>
           ))}
+        </div>
+      )}
+      {typeof agent.bunch === 'number' && (
+        <div className="bunch" role="status">
+          <span>
+            Collecting: {agent.bunch === 1 ? '1 thing' : `${agent.bunch} things`}. Say “Jarvis, that’s all”.
+          </span>
+          <button onClick={() => send({ type: 'agent_bunch_finish' })}>That’s all</button>
+          <button onClick={() => send({ type: 'agent_bunch_discard' })}>Discard</button>
         </div>
       )}
       {agent.asks?.map(ask => (

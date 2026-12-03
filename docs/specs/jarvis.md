@@ -239,10 +239,19 @@ scales them to at most 2000 px a side, the server checks type and size, and they
 Claude Code as image blocks. Claude Code gives the whole message back, so the SDK's line
 limit is raised to 32 MB.
 
+Other files of a typed message (10, 10 MB together) are saved with their names, cleaned, in
+a folder of their own under `~/.config/jarvis/attachments/` (700, files 600); the message
+ends with their paths. Folders older than 30 days are removed at start.
+
+A command or agent the turn waits for (`task_started` with `is_backgrounded` false) can be
+moved to the background, with Claude Code's `background_tasks` control request. The SDK has
+no method for it, so the app sends the request through the SDK's internal query object.
+
 A message sent to a session during its turn is shown as queued. Each message goes with a
 UUID, and Claude Code (`replay-user-messages`) gives it back when Claude reads it. **Send
 now** interrupts the turn; Claude Code keeps what is queued and starts on it at once. A
-queued message of a session that closes is shown as not picked up.
+queued message of a session that closes is shown as not picked up. A queued message can be
+taken back with Claude Code's `cancel_async_message`, sent as the background request is.
 
 Each turn that answers you also names the session tab that was in front as you spoke, and
 whether the canvas or the notes covered it. The page reports this; with several windows, the
@@ -435,6 +444,12 @@ nor drops its lines. Transcription goes on, on this computer, and only an unmute
 the name is acted on, unless Jarvis's own voice was saying "unmute" then. The rules are
 fixed; the agent can also mute, for other wordings, but nothing it has unmutes. Each turn
 tells the agent the present state. The state lasts until unmuted or the server stops.
+
+**A bunch of things.** "Jarvis, I have a bunch of things", the button, or the agent's
+`collect` tool for other words, holds the operator's messages: no turn of the agent runs,
+neither for them nor for news of sessions. A fixed end phrase or the button releases them as
+one turn, marked as a whole; as many of them as it holds can then be sent on to sessions. A
+cancel phrase with the name, or **Discard**, drops them.
 
 **Not meant for Jarvis.** The agent is told that the operator sometimes sings, mumbles or
 talks to others, and to ask before acting on such a message.

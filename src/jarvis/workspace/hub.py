@@ -53,6 +53,7 @@ class Tab:
     # what runs in the background of the worker: shells, monitors and the like
     tasks: list[dict[str, Any]] = field(default_factory=list)
     task_tools: dict[str, str] = field(default_factory=dict)  # task id: the tool use of it
+    foreground: list[str] = field(default_factory=list)  # tool uses that can be moved back
     unsaved_title: str = ""  # a new name that waits for the transcript to exist
     asks: dict[str, tuple[dict[str, Any], asyncio.Future[dict[str, Any]]]] = field(
         default_factory=dict
@@ -84,6 +85,9 @@ class Tab:
             "error": self.failed,
             "tasks": self.tasks,
             "takes_images": True,  # a page offers them only to a server that sends them on
+            "takes_files": True,
+            "can_discard": True,
+            "foreground": self.foreground,
         }
 
     def full(self) -> dict[str, Any]:
@@ -101,7 +105,9 @@ class Hub:
         max_workers: int = MAX_WORKERS,
         models: Path | None = None,  # where each session's model is kept between runs
         open_tabs: Path | None = None,  # where the open tabs are kept between runs
+        attachments: Path | None = None,  # where files sent with a message are saved
     ) -> None:
+        self.attachments = attachments
         self.driver = driver
         self.tabs: dict[str, Tab] = {}
         self._trusted = trusted
@@ -482,6 +488,37 @@ class Hub:
         except TimeoutError:
             raise HubError("The turn did not stop in time.") from None
 
+    async def discard(self, tab_id: str, message_id: str) -> None:
+        """Takes back a queued message, so that Claude never reads it."""
+        tab = self.tab(tab_id)
+        if tab.connection is None or not self._queued(tab, message_id) or not message_id:
+            return
+        try:
+            cancelled = await tab.connection.cancel(message_id)
+        except Exception as error:
+            raise HubError(f"Not discarded: {type(error).__name__}.") from None
+        waiting = self._queued(tab, message_id)  # it may have been read meanwhile
+        if not cancelled or not waiting:
+            raise HubError("Too late to discard: Claude has already taken that message in.")
+        tab.messages.remove(waiting[0])
+        await self._emit({"type": "discarded", "id": tab.id, "message_id": message_id})
+
+    async def background(self, tab_id: str, tool_id: str = "") -> None:
+        """Moves a running command or agent to the background, so that the turn goes on.
+        With no tool_id, all that can be."""
+        tab = self.tab(tab_id)
+        wanted = [each for each in tab.foreground if tool_id in ("", each)]
+        if tab.connection is None or not wanted:
+            return  # it ended meanwhile
+        try:
+            moved = await tab.connection.background(tool_id)
+        except Exception as error:
+            raise HubError(f"Not moved to the background: {type(error).__name__}.") from None
+        if not moved:
+            raise HubError("Claude Code could not move that to the background.")
+        tab.foreground = [each for each in tab.foreground if each not in wanted]
+        await self._changed(tab)
+
     async def send_now(self, tab_id: str, message_id: str) -> None:
         """Has Claude read a queued message at once: the turn that runs is stopped, and
         Claude Code starts the next one with what waits."""
@@ -597,7 +634,7 @@ class Hub:
         self._refuse(tab, "The workspace closed this session.")
         connection, tab.connection = tab.connection, None
         tab.busy, tab.draft = False, ""
-        tab.tasks, tab.task_tools = [], {}
+        tab.tasks, tab.task_tools, tab.foreground = [], {}, []
         tab.idle.set()
         for message in self._queued(tab):
             await self._delivered(tab, message, "dropped")
@@ -644,6 +681,9 @@ class Hub:
         elif kind == "tool_result":
             history.attach(tab.messages, event["id"], event["text"], event["error"])
             await self._emit(event | {"id": tab.id, "tool_id": event["id"]})
+            if event["id"] in tab.foreground:  # it ended, or went to the background
+                tab.foreground = [each for each in tab.foreground if each != event["id"]]
+                await self._changed(tab)
         elif kind == "tasks":
             since = {task["id"]: task["since"] for task in tab.tasks}
             tab.tasks = [
@@ -654,6 +694,9 @@ class Hub:
             await self._changed(tab)
         elif kind == "task_started":
             tab.task_tools[event["id"]] = event["tool_id"]
+            if event.get("foreground"):
+                tab.foreground = [*tab.foreground, event["tool_id"]]
+                await self._changed(tab)
             for task in tab.tasks:
                 if task["id"] == event["id"]:  # the list came first: now its tool is known
                     task |= self._task(tab, task["id"], task["type"], task["description"])
@@ -667,6 +710,7 @@ class Hub:
             await self._changed(tab)
         elif kind == "turn_end":
             tab.busy, tab.draft, tab.fresh = False, "", False
+            tab.foreground = []
             tab.failed = event["error"]
             await self._save_title(tab)
             if tab.id in self.tabs:
@@ -686,7 +730,7 @@ class Hub:
             self._refuse(tab, "The session ended.")
             was_busy = tab.busy
             tab.connection, tab.busy, tab.draft = None, False, ""
-            tab.tasks, tab.task_tools = [], {}
+            tab.tasks, tab.task_tools, tab.foreground = [], {}, []
             tab.failed = event["error"] or "The session ended."
             tab.idle.set()
             for message in self._queued(tab):

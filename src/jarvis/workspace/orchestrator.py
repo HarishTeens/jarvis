@@ -31,7 +31,7 @@ from claude_agent_sdk.types import StreamEvent
 from loguru import logger
 
 from .. import settings, terminal
-from . import browser, files, history, relay
+from . import browser, bunch, files, history, relay
 from .board import SHEET, Boards
 from .hub import QUESTION, Hub, HubError
 from .notes import Notes
@@ -43,6 +43,12 @@ from .vocabulary import Vocabulary
 
 MODEL = "haiku"
 SERVER = "app"
+BUNCH = (
+    "(They gave these as a bunch of things: you were to hear all of it before answering or "
+    "acting. Take it as one whole. Where a later one changes an earlier one, the later one "
+    "counts. Then do everything that is left, and say in one or two short sentences what you "
+    "did and what you could not.)"
+)
 MUTED = "Their mic is muted for you: voice requests are ignored. You still speak with say."
 NOT_MUTED = "Their mic is on, whatever happened before: you hear them. Use say as ever."
 APPROVAL_SECONDS = 300.0  # a request nobody answers is refused
@@ -175,6 +181,11 @@ class Orchestrator:
         self.busy = False
         self.muted = False  # the mic is muted: voice takes no request until unmuted
         self._ever_muted = False  # from then on the model is told how it is, each time
+        self.collecting = False  # a bunch of things: heard, and not yet answered
+        self._held: list[str] = []  # ids of the messages of that bunch
+        self._bunched = False  # the turn that comes next answers one
+        self._reach = RECENT_UTTERANCES  # how many of the last messages can be sent on
+        self._batch = 0  # operator messages of the last turn
         # tool uses of Jarvis that wait for a click: id: (what the page shows, the answer)
         self._asks: dict[str, tuple[dict[str, Any], asyncio.Future[bool]]] = {}
         self.voice: Speech | None = None  # set while a voice client is connected
@@ -208,6 +219,20 @@ class Orchestrator:
         text = text.strip()
         if not text:
             return
+        if self.collecting:
+            if bunch.cancels(text):
+                await self._note("operator", text)
+                await self.discard_bunch()
+                return
+            if (rest := bunch.ends(text)) is not None:
+                if rest:
+                    await self.hear(rest)
+                await self.finish_bunch()
+                return
+        elif bunch.starts(text):
+            await self._note("operator", text)
+            await self.start_bunch()
+            return
         # what waits for approval is about an older message, and would hold this one up
         self._refuse_asks()
         self._count += 1
@@ -215,6 +240,8 @@ class Orchestrator:
         self._words[uid] = text
         self._before[uid], self._lately = "\n".join(self._lately), []
         self._operator.append(uid)
+        if self.collecting:
+            self._held.append(uid)
         self._screen = self._in_front()  # as they spoke: the view may move before the turn
         if self._answering:  # before the turn for an earlier message ended
             self._missed += [each for each in self._answering if each not in self._missed]
@@ -224,7 +251,67 @@ class Orchestrator:
         line_id = str(uuid.uuid4())
         self._unheard.add(line_id)
         await self._note("operator", text, line_id)
-        self._wake()
+        if self.collecting:
+            await self._show_bunch()
+        else:
+            self._wake()
+
+    # a bunch of things
+
+    @property
+    def bunch(self) -> int | None:
+        """How many things are held; None outside the mode."""
+        return len(self._held) if self.collecting else None
+
+    async def _show_bunch(self) -> None:
+        await self.hub.broadcast({"type": "agent_bunch", "held": self.bunch})
+
+    async def start_bunch(self, held: list[str] | None = None) -> None:
+        if self.collecting:
+            return
+        self.collecting, self._held = True, list(held or [])
+        if self.voice is not None:
+            await self.voice.took_message()  # whatever it is saying stops
+            self.voice.say("Go ahead, I'm collecting.", reply=True)
+        await self._note("status", 'Collecting. Say "Jarvis, that\'s all" when you are done.')
+        await self._show_bunch()
+
+    async def finish_bunch(self) -> None:
+        if not self.collecting:
+            return
+        count, self.collecting, self._held = len(self._held), False, []
+        self._bunched = count > 0
+        await self._note("status", f"Taking all {count} together." if count else "Nothing held.")
+        await self._show_bunch()
+        if self._operator or self._events:
+            self._wake()
+
+    async def discard_bunch(self) -> None:
+        if not self.collecting:
+            return
+        self._operator = [uid for uid in self._operator if uid not in self._held]
+        for uid in self._held:
+            self._words.pop(uid, None)
+        self.collecting, self._held = False, []
+        if self.voice is not None:
+            self.voice.say("Dropped.", reply=True)
+        await self._note("status", "Dropped what was collected.")
+        await self._show_bunch()
+        if self._operator or self._events:
+            self._wake()
+
+    async def collect(self) -> str:
+        """Starts the mode for a request worded so that the rules did not take it. The
+        messages of this turn are held too, since they can hold the first of the things."""
+        self._operator_only()
+        self._not_overtaken("held")
+        if self.collecting:
+            return "Already collecting."
+        held, self._answering = list(self._answering), []
+        self._operator = held + self._operator
+        self._spoke = True
+        await self.start_bunch(held)
+        return "Collecting. Do nothing more and say nothing: you get it all when they are done."
 
     # what Claude Code's own tools and the operator's MCP servers need
 
@@ -376,7 +463,7 @@ class Orchestrator:
             await self._worker
 
     async def _run(self) -> None:
-        while self._operator or self._events:
+        while not self.collecting and (self._operator or self._events):
             earlier = [line for line in self.log if line["id"] not in self._unheard]
             message, by_operator = self._next()
             self._by_operator, self._spoke = by_operator, False
@@ -434,6 +521,11 @@ class Orchestrator:
             self._typed = []
         if self._operator:
             ids, self._operator = self._operator, []
+            self._reach = max(RECENT_UTTERANCES, len(ids) + self._batch)
+            self._batch = len(ids)
+            if self._bunched:
+                self._bunched = False
+                parts.append(BUNCH)
             self._answering = ids
             self._unheard.clear()
             if self._missed:
@@ -581,7 +673,7 @@ class Orchestrator:
         """Sends a session the operator's request, in the agent's clear words."""
         self._operator_only()
         self._not_overtaken("sent")
-        recent = list(self._words)[-RECENT_UTTERANCES:]
+        recent = list(self._words)[-self._reach :]
         if not utterance_ids or any(uid not in recent for uid in utterance_ids):
             raise HubError(f"utterance_ids: expected one or more of {', '.join(recent)}.")
         ids = sorted(set(utterance_ids), key=recent.index)
@@ -1173,6 +1265,12 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
             },
             board="A board name, to switch to or create it.",
         ),
+    ),
+    "collect": (
+        "Starts bunch-of-things mode: their next messages are held, and you get them all at "
+        "once when they say they are done. Call it, before anything else, when they ask you "
+        "to hear them out or wait until they have finished, in any words.",
+        _schema(),
     ),
     "mute": (
         "Mutes their microphone for you: voice takes no request until they unmute. You still "

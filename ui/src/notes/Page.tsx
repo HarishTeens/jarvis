@@ -2,6 +2,7 @@ import { type ClipboardEvent, type KeyboardEvent, useLayoutEffect, useRef, useSt
 import * as rules from './blocks'
 import type { Block, Edit, Kind } from './blocks'
 import type { Note } from './store'
+import { useSelection } from './useSelection'
 
 const BUTTONS: [Kind, string][] = [
   ['text', 'Text'],
@@ -49,6 +50,15 @@ export function Page({ note, unsaved, onChange, onDelete }: Props) {
     field.setSelectionRange(wanted.caret, wanted.caret)
   })
 
+  const select = useSelection({
+    blocks: note.blocks,
+    change: blocks => onChange({ ...note, blocks }),
+    focus: (id, caret) => {
+      cursor.current = { id, caret }
+      setFocused(id)
+    },
+  })
+
   const apply = (edit: Edit) => {
     cursor.current = { id: edit.focus, caret: edit.caret }
     setFocused(edit.focus)
@@ -56,6 +66,7 @@ export function Page({ note, unsaved, onChange, onDelete }: Props) {
   }
 
   const type = (one: Block, text: string, caret: number) => {
+    select.typed()
     const next = rules.shortcut(one, text)
     if (next.kind !== one.kind) cursor.current = { id: one.id, caret: Math.max(0, caret - (text.length - next.text.length)) }
     onChange({ ...note, blocks: note.blocks.map(b => (b.id === one.id ? next : b)) })
@@ -63,6 +74,7 @@ export function Page({ note, unsaved, onChange, onDelete }: Props) {
 
   const keys = (event: KeyboardEvent<HTMLTextAreaElement>, one: Block, index: number) => {
     if (event.nativeEvent.isComposing) return // Enter ends a composed character
+    if (select.fromField(event, index)) return
     const field = event.currentTarget
     const { selectionStart: start, selectionEnd: end, value } = field
     const code = one.kind === 'code'
@@ -115,6 +127,7 @@ export function Page({ note, unsaved, onChange, onDelete }: Props) {
             className={note.blocks.find(b => b.id === focused)?.kind === kind ? 'on' : ''}
             onMouseDown={event => event.preventDefault()} // the cursor stays in its block
             onClick={() => {
+              if (select.turn(kind)) return
               const target = note.blocks.some(b => b.id === focused) ? focused : note.blocks[0].id
               const caret = fields.current.get(target)?.selectionStart
               const edit = rules.turn(note.blocks, target, kind)
@@ -129,7 +142,7 @@ export function Page({ note, unsaved, onChange, onDelete }: Props) {
         </span>
         <button onClick={onDelete}>Delete note</button>
       </div>
-      <div className="sheet">
+      <div className="sheet" ref={select.sheet} tabIndex={-1} {...select.handlers}>
         <input
           className="page-title"
           aria-label="Title"
@@ -143,7 +156,12 @@ export function Page({ note, unsaved, onChange, onDelete }: Props) {
           }}
         />
         {note.blocks.map((one, index) => (
-          <div key={one.id} className={`block ${one.kind}`}>
+          <div
+            key={one.id}
+            data-block={one.id}
+            className={`block ${one.kind}${select.selected.has(one.id) ? ' selected' : ''}`}
+            onMouseDown={event => select.down(event, one.id, focused)}
+          >
             {one.kind === 'bullet' && <span className="mark">•</span>}
             {one.kind === 'number' && <span className="mark">{numbers[index]}.</span>}
             <textarea

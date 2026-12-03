@@ -1,6 +1,8 @@
+import pytest
 from claude_agent_sdk import SystemMessage
 
 from jarvis.workspace import driver as drivers
+from jarvis.workspace.hub import HubError
 from jarvis.workspace.orchestrator import Orchestrator
 from test_workspace import make
 
@@ -85,3 +87,49 @@ async def test_closing_by_voice_asks_first_when_something_runs(tmp_path):
     agent._turn = 2
     assert "stopped" in await agent.close_tab(tab.id)
     assert tab.id not in hub.tabs and connection.closed
+
+
+async def test_a_running_command_can_be_moved_to_the_background(tmp_path):
+    hub, _driver, tab, connection = await started(tmp_path)
+    await hub.background(tab.id, "t1")  # nothing runs yet
+    for tool_id in ("t1", "t2"):
+        event = {"type": "task_started", "id": f"task-{tool_id}", "tool_id": tool_id}
+        await connection.on_event(event | {"foreground": True})
+    assert tab.summary()["foreground"] == ["t1", "t2"] and connection.backgrounded == []
+    await hub.background(tab.id, "t1")
+    assert connection.backgrounded == ["t1"] and tab.foreground == ["t2"]
+    await hub.background(tab.id, "t1")  # it is there already
+    connection.can_background = False
+    with pytest.raises(HubError, match="could not"):
+        await hub.background(tab.id)
+    assert connection.backgrounded == ["t1", ""] and tab.foreground == ["t2"]
+    await connection.on_event({"type": "tool_result", "id": "t2", "text": "done", "error": False})
+    assert tab.foreground == []
+    await connection.on_event(
+        {"type": "task_started", "id": "x", "tool_id": "t3", "foreground": True}
+    )
+    await connection.on_event({"type": "turn_end", "interrupted": True, "error": ""})
+    assert tab.foreground == []
+
+
+async def test_the_request_claude_code_gets():
+    sent = []
+
+    class Query:
+        async def _send_control_request(self, request):
+            sent.append(request)
+            return {"backgrounded": len(sent) < 2}
+
+    connection = drivers.SdkConnection.__new__(drivers.SdkConnection)
+    connection._client = type("Client", (), {"_query": Query()})()
+    assert await connection.background("toolu_1") is True
+    assert await connection.background("") is False
+    assert sent == [
+        {"subtype": "background_tasks", "tool_use_id": "toolu_1"},
+        {"subtype": "background_tasks"},
+    ]
+    started = SystemMessage(
+        subtype="task_started",
+        data={"task_id": "b", "tool_use_id": "t", "is_backgrounded": False},
+    )
+    assert drivers.events(started)[0]["foreground"] is True

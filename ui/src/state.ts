@@ -7,7 +7,7 @@ export type State = {
   listKey: string
   turns: number // finished turns, so the session list knows when to reload
   errors: string[]
-  agent: { log: AgentLine[]; busy: boolean; muted?: boolean; asks?: AgentAsk[] }
+  agent: { log: AgentLine[]; busy: boolean; muted?: boolean; asks?: AgentAsk[]; bunch?: number | null }
   activity: Activity // who talks, while voice is on
   canvasShown: number // counts the agent's requests to show the canvas
   scratch: { items: ScratchItem[]; current: string; shown: number; fresh: boolean } // fresh: not yet looked at
@@ -82,6 +82,8 @@ export function reduce(state: State, action: Action): State {
       return { ...state, clips: { on: action.on, days: action.days, most_bytes: action.most_bytes } }
     case 'agent_asks':
       return { ...state, agent: { ...state.agent, asks: action.asks } }
+    case 'agent_bunch':
+      return { ...state, agent: { ...state.agent, bunch: action.held } }
     case 'agent_muted':
       return { ...state, agent: { ...state.agent, muted: action.muted } }
     case 'agent_line':
@@ -128,6 +130,8 @@ export function reduce(state: State, action: Action): State {
             : tab.messages.map(m => (m === found ? now : m))
         return { ...tab, messages }
       })
+    case 'discarded':
+      return change(state, action.id, tab => ({ ...tab, messages: tab.messages.filter(m => m.id !== action.message_id) }))
     case 'delta':
       return change(state, action.id, tab => ({ ...tab, draft: tab.draft + action.text }))
     case 'tool_result':

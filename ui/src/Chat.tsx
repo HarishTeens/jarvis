@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Card } from './Cards'
+import { type Attached, encode, FILE_BYTES, FILES, size } from './files'
 import { type Image, MOST, prepare, source } from './images'
 import { Tasks } from './Tasks'
 import type { Block, Tab } from './types'
@@ -20,7 +21,7 @@ function Text({ text }: { text: string }) {
   )
 }
 
-function Tool({ block }: { block: Extract<Block, { type: 'tool' }> }) {
+function Tool({ block, background }: { block: Extract<Block, { type: 'tool' }>; background?: () => void }) {
   const input = (block.input ?? {}) as Record<string, unknown>
   const target = input.command ?? input.file_path ?? input.pattern ?? input.path ?? ''
   return (
@@ -28,6 +29,18 @@ function Tool({ block }: { block: Extract<Block, { type: 'tool' }> }) {
       <summary>
         {block.name} <code>{String(target).slice(0, 80)}</code>
         {block.result === undefined ? ' …' : block.error ? ' ✗' : ' ✓'}
+        {background && (
+          <button
+            className="to-background"
+            title="Claude goes on while this runs. Ctrl+B in the message box moves all that can be."
+            onClick={event => {
+              event.preventDefault() // the block stays as it is
+              background()
+            }}
+          >
+            Run in background
+          </button>
+        )}
       </summary>
       <pre>{JSON.stringify(block.input, null, 2)}</pre>
       {block.result !== undefined && <pre>{block.result}</pre>}
@@ -38,6 +51,7 @@ function Tool({ block }: { block: Extract<Block, { type: 'tool' }> }) {
 // unsent messages by tab: the view can move to another tab while the operator types
 const unsent = new Map<string, string>()
 const attached = new Map<string, Image[]>()
+const attachedFiles = new Map<string, Attached[]>()
 
 export function Chat({ tab, send }: { tab: Tab; send: Send }) {
   const [text, setText] = useState(() => unsent.get(tab.id) ?? '')
@@ -48,21 +62,46 @@ export function Chat({ tab, send }: { tab: Tab; send: Send }) {
   useEffect(() => {
     attached.set(tab.id, images)
   }, [tab.id, images])
+  const [files, setFiles] = useState(() => attachedFiles.get(tab.id) ?? [])
+  useEffect(() => {
+    attachedFiles.set(tab.id, files)
+  }, [tab.id, files])
   const [problem, setProblem] = useState('')
   const picker = useRef<HTMLInputElement>(null)
-  const attach = async (files: ArrayLike<File>) => {
+  const keep = async (file: File) => {
+    let read: Attached
+    try {
+      read = await encode(file)
+    } catch {
+      setProblem(`${file.name || 'That'} could not be read. A folder cannot be attached.`)
+      return
+    }
+    setFiles(held => {
+      if (held.length >= FILES) setProblem(`At most ${FILES} files with one message.`)
+      else if (held.reduce((all, f) => all + f.size, read.size) > FILE_BYTES)
+        setProblem(`${read.name} does not fit: the files of one message can be ${size(FILE_BYTES)}.`)
+      else return [...held, read]
+      return held
+    })
+  }
+  const attach = async (given: ArrayLike<File>) => {
     setProblem('')
-    for (const file of Array.from(files)) {
-      try {
-        const image = await prepare(file)
-        setImages(held => {
-          if (held.length < MOST) return [...held, image]
-          setProblem(`At most ${MOST} images with one message.`)
-          return held
-        })
-      } catch {
-        setProblem(`${file.name || 'That file'} is not an image this browser can read.`)
+    for (const file of Array.from(given)) {
+      if (file.type.startsWith('image/')) {
+        try {
+          const image = await prepare(file)
+          setImages(held => {
+            if (held.length < MOST) return [...held, image]
+            setProblem(`At most ${MOST} images with one message.`)
+            return held
+          })
+          continue
+        } catch {
+          // an image the browser cannot show, such as HEIC: it goes as a file
+        }
       }
+      if (tab.takes_files) await keep(file)
+      else setProblem(`${file.name || 'That file'} cannot be sent. Restart Jarvis to attach files.`)
     }
   }
   const takes = Boolean(tab.takes_images) && !tab.readonly
@@ -74,9 +113,16 @@ export function Chat({ tab, send }: { tab: Tab; send: Send }) {
   }, [tab.messages, tab.draft, tab.asks])
 
   const submit = () => {
-    if (!text.trim() && !images.length) return
+    if (!text.trim() && !images.length && !files.length) return
     follow.current = true
-    send({ type: 'send', id: tab.id, text, ...(images.length ? { images } : {}) })
+    send({
+      type: 'send',
+      id: tab.id,
+      text,
+      ...(images.length ? { images } : {}),
+      ...(files.length ? { files: files.map(({ name, data }) => ({ name, data })) } : {}),
+    })
+    setFiles([])
     setText('')
     setImages([])
     setProblem('')
@@ -113,7 +159,15 @@ export function Chat({ tab, send }: { tab: Tab; send: Send }) {
               ) : block.type === 'image' ? (
                 <img key={i} className="sent-image" src={source(block)} alt="Attached" />
               ) : (
-                <Tool key={block.id} block={block} />
+                <Tool
+                  key={block.id}
+                  block={block}
+                  background={
+                    block.result === undefined && tab.foreground?.includes(block.id)
+                      ? () => send({ type: 'background', id: tab.id, tool_id: block.id })
+                      : undefined
+                  }
+                />
               ),
             )}
             {message.delivery === 'queued' && (
@@ -125,6 +179,14 @@ export function Chat({ tab, send }: { tab: Tab; send: Send }) {
                 >
                   Send now
                 </button>
+                {tab.can_discard && (
+                  <button
+                    title="Takes the message back: Claude never reads it"
+                    onClick={() => send({ type: 'discard', id: tab.id, message_id: message.id })}
+                  >
+                    Discard
+                  </button>
+                )}
               </div>
             )}
             {message.delivery === 'read' && <div className="delivery">✓ Picked up</div>}
@@ -152,7 +214,7 @@ export function Chat({ tab, send }: { tab: Tab; send: Send }) {
         </div>
       ) : (
         <>
-        {(images.length > 0 || problem) && (
+        {(images.length > 0 || files.length > 0 || problem) && (
           <div className="attached">
             {images.map((image, i) => (
               <figure key={i}>
@@ -163,6 +225,20 @@ export function Chat({ tab, send }: { tab: Tab; send: Send }) {
                 }}>×</button>
               </figure>
             ))}
+            {files.map((file, i) => (
+              <span key={`f${i}`} className="file-chip">
+                {file.name} <small>{size(file.size)}</small>
+                <button
+                  aria-label={`Remove ${file.name}`}
+                  onClick={() => {
+                    setFiles(files.filter((_, at) => at !== i))
+                    setProblem('')
+                  }}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
             {problem && <span className="failure" role="alert">{problem}</span>}
           </div>
         )}
@@ -172,7 +248,6 @@ export function Chat({ tab, send }: { tab: Tab; send: Send }) {
               <input
                 ref={picker}
                 type="file"
-                accept="image/*"
                 multiple
                 hidden
                 onChange={e => {
@@ -180,8 +255,8 @@ export function Chat({ tab, send }: { tab: Tab; send: Send }) {
                   e.target.value = '' // the same file can be picked again
                 }}
               />
-              <button aria-label="Attach images" title="Attach images; you can also paste or drop them" onClick={() => picker.current?.click()}>
-                + Image
+              <button aria-label="Attach files" title="Attach files; you can also paste or drop them" onClick={() => picker.current?.click()}>
+                + File
               </button>
             </>
           )}
@@ -190,12 +265,17 @@ export function Chat({ tab, send }: { tab: Tab; send: Send }) {
             placeholder={tab.state === 'working' ? 'Add to the running turn…' : 'Message this session…'}
             onChange={e => setText(e.target.value)}
             onPaste={e => {
-              const files = Array.from(e.clipboardData.files).filter(f => f.type.startsWith('image/'))
-              if (!takes || !files.length) return // text pastes as ever
+              const pasted = Array.from(e.clipboardData.files)
+              if (!takes || !pasted.length) return // text pastes as ever
               e.preventDefault()
-              void attach(files)
+              void attach(pasted)
             }}
             onKeyDown={e => {
+              if (e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'b' && tab.foreground?.length) {
+                e.preventDefault()
+                send({ type: 'background', id: tab.id })
+                return
+              }
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault()
                 submit()

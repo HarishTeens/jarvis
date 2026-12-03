@@ -126,3 +126,50 @@ export function paste(blocks: Block[], id: string, start: number, end: number, t
   if (tail) list[list.length - 1] = { ...last, text: last.text + tail }
   return { blocks: [...blocks.slice(0, at), ...list, ...blocks.slice(at + 1)], focus: last.id, caret }
 }
+
+// Several whole blocks at once: from `from` to `to`, both included, in either order.
+
+const span = (blocks: Block[], from: string, to: string): [number, number] => {
+  const a = blocks.findIndex(b => b.id === from)
+  const b = blocks.findIndex(each => each.id === to)
+  return a < 0 || b < 0 ? [-1, -1] : [Math.min(a, b), Math.max(a, b)]
+}
+
+/** The selected blocks, in the order of the note; none when either end is gone. */
+export function between(blocks: Block[], from: string, to: string): Block[] {
+  const [first, last] = span(blocks, from, to)
+  return first < 0 ? [] : blocks.slice(first, last + 1)
+}
+
+/** The blocks without the selected ones, and `added` in their place. */
+export function replace(blocks: Block[], from: string, to: string, added: Block[] = []): Edit {
+  const [first, last] = span(blocks, from, to)
+  if (first < 0) return { blocks, focus: blocks[0].id, caret: 0 }
+  const left = [...blocks.slice(0, first), ...added, ...blocks.slice(last + 1)]
+  if (!left.length) left.push(block())
+  // the cursor goes to the end of what was added, else to the start of what moved up
+  const focus = added.at(-1) ?? left[Math.min(first, left.length - 1)]
+  return { blocks: left, focus: focus.id, caret: added.length ? focus.text.length : 0 }
+}
+
+/** All selected blocks become one kind. For a list, each line is an item of its own; for
+ * code, they become one block. Gives the ends of what is selected afterwards. */
+export function turnAll(blocks: Block[], from: string, to: string, kind: Kind): { blocks: Block[]; from: string; to: string } {
+  const chosen = between(blocks, from, to)
+  if (!chosen.length) return { blocks, from, to }
+  let made: Block[]
+  if (kind === 'code') {
+    made = [{ ...chosen[0], kind, text: chosen.map(b => b.text).join('\n') }]
+  } else {
+    made = chosen.flatMap(one => {
+      // what is code keeps its lines together, unless a list is asked for
+      if (!isList(kind)) return [{ ...one, kind }]
+      const lines = one.text.split('\n').filter(line => line.trim())
+      if (lines.length < 2) return [{ ...one, kind, text: lines[0] ?? '' }]
+      return lines.map((text, i) => (i ? block(kind, text) : { ...one, kind, text }))
+    })
+    // empty lines between the others would be empty items of the list
+    if (isList(kind) && made.some(b => b.text)) made = made.filter(b => b.text)
+  }
+  return { blocks: replace(blocks, from, to, made).blocks, from: made[0].id, to: made[made.length - 1].id }
+}

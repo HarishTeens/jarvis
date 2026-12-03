@@ -16,9 +16,19 @@ class FakeConnection:
         self.sent, self.closed = [], False
         self.model_changes = []
         self.ids, self.interrupts = [], 0
+        self.backgrounded, self.can_background = [], True
+        self.cancelled, self.can_cancel = [], True
 
     async def set_model(self, model):
         self.model_changes.append(model)
+
+    async def cancel(self, message_id):
+        self.cancelled.append(message_id)
+        return self.can_cancel
+
+    async def background(self, tool_id):
+        self.backgrounded.append(tool_id)
+        return self.can_background
 
     async def send(self, text, message_id, images=()):
         self.sent.append(text)

@@ -20,7 +20,7 @@ from loguru import logger
 from .. import settings, terminal
 from ..calibration import QUIET_PEAK, RATE
 from ..routes import LocalOnly
-from . import history, images
+from . import attachments, history, images
 from . import stt as recognition
 from . import voice as voices
 from .cliplog import ClipError, ClipLog
@@ -126,15 +126,33 @@ async def command(hub: Hub, agent: Orchestrator, data: dict[str, Any], reply: An
             tab = await hub.fork(str(data["id"]))
             await reply({"type": "focus", "id": tab.id, "show": True})
         case "send":
+            tab_id, text = str(data["id"]), str(data["text"])
             attached = images.parse(data.get("images"))
-            await hub.send(str(data["id"]), str(data["text"]), attached)
-            agent.typed(str(data["id"]), str(data["text"]))
+            if files := attachments.parse(data.get("files")):
+                hub.tab(tab_id)  # nothing is saved for a tab that is gone
+                if hub.attachments is None:
+                    raise HubError("Not sent: this server cannot take files.")
+                paths = await asyncio.to_thread(attachments.save, hub.attachments, files)
+                await hub.send(tab_id, attachments.message(text, paths), attached)
+            else:
+                await hub.send(tab_id, text, attached)
+            agent.typed(tab_id, text)
         case "agent":
             await agent.hear(str(data["text"]))
+        case "background":
+            await hub.background(str(data["id"]), str(data.get("tool_id") or ""))
+        case "discard":
+            await hub.discard(str(data["id"]), str(data["message_id"]))
         case "send_now":
             await hub.send_now(str(data["id"]), str(data["message_id"]))
         case "agent_decide":
             agent.decide(str(data["request_id"]), data.get("allow") is True)
+        case "agent_bunch_start":
+            await agent.start_bunch()
+        case "agent_bunch_finish":
+            await agent.finish_bunch()
+        case "agent_bunch_discard":
+            await agent.discard_bunch()
         case "agent_unmute":
             await agent.set_muted(False)
         case "interrupt":
@@ -285,7 +303,7 @@ def create(
         try:
             tabs = [t.full() for t in hub.tabs.values()]
             state = {"log": agent.log, "busy": agent.busy, "muted": agent.muted}
-            state["asks"] = agent.asks
+            state["asks"], state["bunch"] = agent.asks, agent.bunch
             pad = agent.scratch.items
             await reply({"type": "snapshot", "tabs": tabs, "agent": state, "scratch": pad})
             if clips is not None:
@@ -319,7 +337,9 @@ def serve() -> None:
         own=settings.CONFIG_DIR / "workspace-sessions.json",
         models=settings.CONFIG_DIR / "workspace-models.json",
         open_tabs=settings.CONFIG_DIR / "workspace-tabs.json",
+        attachments=settings.CONFIG_DIR / "attachments",
     )
+    attachments.prune(settings.CONFIG_DIR / "attachments")
     model = os.environ.get("JARVIS_ORCHESTRATOR_MODEL") or MODEL
 
     async def brain(orchestrator: Orchestrator) -> SdkBrain:

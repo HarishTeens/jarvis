@@ -100,6 +100,7 @@ textarea { flex: 1; resize: vertical; min-height: 44px; }
 .sheet textarea { resize: none; overflow: hidden; field-sizing: content; line-height: 1.6; min-height: 0; }
 .sheet input:focus, .sheet textarea:focus { outline: none; } /* the cursor shows where one writes */
 .sheet .page-title { font-size: 32px; font-weight: 700; margin-bottom: 12px; }
+.sheet:focus { outline: none; } .block.selected { background: color-mix(in srgb, var(--accent) 28%, transparent); border-radius: 4px; }
 .block { display: flex; align-items: flex-start; gap: 6px; } .block textarea { flex: 1; min-width: 0; }
 .block .mark { min-width: 22px; text-align: right; line-height: 1.6; padding-top: 2px; color: var(--dim); }
 .block.h1 textarea { font-size: 24px; font-weight: 700; margin-top: 14px; } .block.h2 textarea { font-size: 19px; font-weight: 700; margin-top: 10px; } .block.h3 textarea { font-size: 16px; font-weight: 700; margin-top: 6px; }
@@ -163,3 +164,8 @@ header { gap: 12px; } header span { min-width: 0; overflow: hidden; white-space:
 .attached figure button { position: absolute; top: -6px; right: -6px; padding: 0 5px; line-height: 16px; border-radius: 10px; } .attached .failure { margin: 0; }
 .agent-ask { border: 1px solid var(--warn); border-radius: 6px; padding: 6px 8px; font-size: 12px; flex-shrink: 0; }
 .agent-ask pre { margin: 6px 0; max-height: 120px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; } .agent-ask button { margin-right: 6px; }
+.bunch { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border: 1px solid var(--accent); border-radius: 6px; padding: 6px 8px; font-size: 12px; flex-shrink: 0; }
+.bunch span { flex: 1 1 100%; }
+.file-chip { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font-size: 12px; max-width: 100%; overflow-wrap: anywhere; }
+.file-chip button { padding: 0 6px; border-radius: 10px; }
+.to-background { font-size: 11px; padding: 0 8px; margin-left: 8px; }

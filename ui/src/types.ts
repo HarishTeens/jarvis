@@ -28,6 +28,9 @@ export type Summary = {
   error: string
   tasks?: Task[]
   takes_images?: boolean // the server sends attached images on
+  takes_files?: boolean // and saves other files for the session
+  can_discard?: boolean // a queued message can be taken back
+  foreground?: string[] // tool uses that run now and can be moved to the background
 }
 
 export type Tab = Summary & { messages: Message[]; asks: Ask[]; draft: string; unread?: boolean }
@@ -76,10 +79,11 @@ export type ClipLog = { on: boolean; days: number; most_bytes: number }
 
 export type ServerEvent =
   | { type: 'agent_muted'; muted: boolean }
+  | { type: 'agent_bunch'; held: number | null }
   | { type: 'agent_asks'; asks: AgentAsk[] }
   | ({ type: 'clips_status' } & ClipLog)
   | { type: 'screen_wanted' }
-  | { type: 'snapshot'; tabs: Tab[]; agent: { log: AgentLine[]; busy: boolean; muted?: boolean; asks?: AgentAsk[] }; scratch: ScratchItem[] }
+  | { type: 'snapshot'; tabs: Tab[]; agent: { log: AgentLine[]; busy: boolean; muted?: boolean; asks?: AgentAsk[]; bunch?: number | null }; scratch: ScratchItem[] }
   | { type: 'scratch'; items: ScratchItem[]; current: string; show: boolean }
   | { type: 'agent_line'; line: AgentLine }
   | { type: 'agent_busy'; busy: boolean }
@@ -93,6 +97,7 @@ export type ServerEvent =
   | { type: 'sessions'; key: string; sessions: Row[] }
   | { type: 'message'; id: string; message: Message }
   | { type: 'delivery'; id: string; message_id: string; delivery: Delivery }
+  | { type: 'discarded'; id: string; message_id: string }
   | { type: 'delta'; id: string; text: string }
   | { type: 'tool_result'; id: string; tool_id: string; text: string; error: boolean }
   | { type: 'turn_end'; id: string; error: string }

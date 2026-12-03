@@ -1,7 +1,9 @@
+import pytest
 from claude_agent_sdk import UserMessage
 from claude_agent_sdk.types import ToolResultBlock
 
 from jarvis.workspace import driver as drivers
+from jarvis.workspace.hub import HubError
 from test_workspace import finish, make
 
 
@@ -85,3 +87,32 @@ def test_the_echo_of_a_message_is_its_pick_up():
     )
     result = UserMessage(content=[ToolResultBlock(tool_use_id="t1", content="ok")])
     assert [e["type"] for e in drivers.events(result)] == ["tool_result"]
+
+
+async def test_a_queued_message_can_be_discarded(tmp_path):
+    hub, tab, connection, events = await working(tmp_path)
+    first, second = connection.ids
+    await hub.discard(tab.id, first)  # read already: nothing to take back
+    await hub.discard(tab.id, "")
+    assert connection.cancelled == []
+    await hub.discard(tab.id, second)
+    assert connection.cancelled == [second] and [m["id"] for m in tab.messages] == [first]
+    assert events[-1] == {"type": "discarded", "id": tab.id, "message_id": second}
+
+
+async def test_a_message_claude_has_taken_stays(tmp_path):
+    hub, tab, connection, _events = await working(tmp_path)
+    second = connection.ids[1]
+    connection.can_cancel = False
+    with pytest.raises(HubError, match="Too late"):
+        await hub.discard(tab.id, second)
+    assert tab.messages[-1]["delivery"] == "queued"
+
+    async def read_meanwhile(message_id):
+        await connection.on_event({"type": "picked_up", "id": message_id})
+        return True
+
+    connection.cancel = read_meanwhile
+    with pytest.raises(HubError, match="Too late"):
+        await hub.discard(tab.id, second)
+    assert [m["id"] for m in tab.messages][-1] == second
