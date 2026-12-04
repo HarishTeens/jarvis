@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { AudioPanel } from './AudioPanel'
+import { clock, dayName, full, newDay } from './chatTimes'
 import { Clips } from './clips/Clips'
 import type { State } from './state'
 import type { Activity } from './types'
@@ -119,8 +120,18 @@ export function Agent(props: Props) {
       {settingAudio && <AudioPanel audio={audio} live={voice.mic} voiceOn={on} muted={voice.muted} />}
       {talked && !settingAudio && (
         <div className="said" ref={log} aria-live="polite">
-          {agent.log.map(line => (
-            <p key={line.id} className={line.who}>{line.text}</p>
+          {agent.log.map((line, i) => (
+            <Fragment key={line.id}>
+              {newDay(line.at, agent.log[i - 1]?.at) && <h4 className="day">{dayName(line.at!)}</h4>}
+              <p className={line.who}>
+                {line.text}
+                {line.at !== undefined && (
+                  <time dateTime={new Date(line.at * 1000).toISOString()} title={full(line.at)}>
+                    {clock(line.at)}
+                  </time>
+                )}
+              </p>
+            </Fragment>
           ))}
         </div>
       )}

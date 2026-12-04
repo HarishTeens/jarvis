@@ -21,7 +21,7 @@ from pipecat.utils.time import time_now_iso8601
 
 from .. import services, settings
 from ..calibration import MLX_TURBO, RATE, VOCABULARY, words
-from . import language
+from . import language, loudness
 
 NO_SPEECH = 0.6  # a part this likely to hold no speech is left out
 ECHO_WORDS = 5  # shorter phrases of the list, such as "pull request, auto mode", can be meant
@@ -76,6 +76,7 @@ def transcribe(
     and the scores of each part, for the audio log."""
     import mlx_whisper
 
+    sound = loudness.boost(sound)  # a quiet voice is heard wrong more often
     with _gpu:
         found = mlx_whisper.transcribe(
             sound,

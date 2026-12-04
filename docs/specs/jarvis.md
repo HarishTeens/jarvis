@@ -454,6 +454,9 @@ cancel phrase with the name, or **Discard**, drops them.
 **Not meant for Jarvis.** The agent is told that the operator sometimes sings, mumbles or
 talks to others, and to ask before acting on such a message.
 
+**Quiet speech.** On the GPU, each clip is turned up before Whisper gets it, never down: one
+gain for the clip, at most 18 dB. Everything else gets the microphone's own sound.
+
 **How speech is written.** Fixed rules, no model, applied to what voice heard before the agent
 gets it: "slash" and "dash" become / and -, number words become digits (numbers said one
 after another make one), and a word of the operator's that is 2 to 6 capitals is a ticket

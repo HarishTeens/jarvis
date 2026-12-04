@@ -37,7 +37,7 @@ export type Tab = Summary & { messages: Message[]; asks: Ask[]; draft: string; u
 
 export type Row = { id: string; title: string; cwd: string; branch: string; last: number }
 
-export type AgentLine = { id: string; who: 'operator' | 'agent' | 'status' | 'error'; text: string }
+export type AgentLine = { id: string; who: 'operator' | 'agent' | 'status' | 'error'; text: string; at?: number }
 
 /** 'off' until the server's pipeline is ready to hear. */
 export type Activity = 'off' | 'listening' | 'hearing' | 'speaking'
