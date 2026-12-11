@@ -163,3 +163,40 @@ def test_only_engines_on_this_computer_are_used():
     assert (service("tts", cloud).provider, service("tts", cloud).voice) == ("kokoro", "af_heart")
     mine = {"JARVIS_TTS": "kokoro", "JARVIS_TTS_VOICE": "bm_daniel"}
     assert service("tts", mine).voice == "bm_daniel"
+
+
+def test_commit_hashes_are_never_spoken_and_the_rest_reads_on():
+    said = speech_module.pronounced
+    assert said("Committed a654964 and pushed.") == "Committed and pushed."
+    assert said("Pushed c7adfe3 to main, 2d407c1 before it.") == "Pushed to main, before it."
+    assert said("Fixed in (4e427d7).") == "Fixed in."
+    assert said("Range a654964..c7adfe3 is clean") == "Range is clean"
+    assert said("sha 5b8456748f9f6d1d4a7c2b0e9a3c1f8d7e6b5a49 done") == "sha done"
+    assert said("Commit A654964 landed") == "Commit landed"
+    for kept in (
+        "Ticket WC-2520 and 2520000 rows",  # a number is not a hash
+        "She defaced it",  # a word is not one
+        "badface and deadbeef",  # letters alone
+        "abc123 is short",  # too short to be one
+        "The MR has 12 files",
+    ):
+        assert said(kept) == kept.replace("The MR", "The M R")
+    assert said("Done.\nSecond line a654964 ok") == "Done.\nSecond line ok"
+
+
+async def test_what_the_voice_is_given_has_no_hash_but_the_screen_line_keeps_it():
+    spoken = []
+
+    async def speak(text):
+        spoken.append(text)
+        speech.voice_started()
+        speech.voice_stopped()
+
+    async def focus(tab):
+        pass
+
+    speech = speech_module.Speech(speak, focus)
+    speech.say("Committed a654964 and pushed.")
+    await asyncio.sleep(0.05)
+    speech.close()
+    assert spoken == ["Committed and pushed."]

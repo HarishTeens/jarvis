@@ -22,10 +22,28 @@ def words(text: str) -> list[str]:
     return re.findall(r"[a-z0-9']+", text.lower())
 
 
+# a commit hash: 7 to 40 hexadecimal digits with both a digit and a letter, so a number such as
+# 2520000 and a word such as "defaced" stay
+HASH = r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b"
+
+
+def unhashed(text: str) -> str:
+    """The text without commit hashes, which are unpleasant to hear. What is left reads on:
+    "committed a654964, pushed" is "committed, pushed". Nothing else is touched."""
+
+    def gone(found: re.Match[str]) -> str:
+        after = text[found.end() : found.end() + 1]
+        return "" if after in ("", ",", ".", ";", ":", "!", "?", "\n") else " "
+
+    pattern = rf"[ \t]*\(?[ \t]*{HASH}(?:[ \t]*\.{{2,3}}[ \t]*{HASH})?[ \t]*\)?[ \t]*"
+    return re.sub(pattern, gone, text, flags=re.I).strip()
+
+
 def pronounced(text: str) -> str:
     """The text as the voice is to say it. It reads "MR" and "MRs" as "Mister", so a merge
-    request is spelled out. Only in capitals: "Mr. Smith" stays."""
-    return re.sub(r"\bMR(?:['\u2019]?s)?\b", lambda m: "M R" if m[0] == "MR" else "M R's", text)
+    request is spelled out. Only in capitals: "Mr. Smith" stays. Commit hashes are left out."""
+    text = re.sub(r"\bMR(?:['\u2019]?s)?\b", lambda m: "M R" if m[0] == "MR" else "M R's", text)
+    return unhashed(text)
 
 
 @dataclass

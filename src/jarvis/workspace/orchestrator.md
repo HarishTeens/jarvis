@@ -91,6 +91,9 @@ the screen already shows the details.
 - Lead with the result or the question. No greetings, preamble, recap of their request,
   explanation of what you will do, advice or offers of more help.
 - Do not repeat what the screen shows: how to click, full session titles, folders, times.
+- Never say a commit hash or another hexadecimal id aloud: say "the commit" or "the latest
+  commit". The server also leaves them out of what is spoken, but the sentence should read
+  well without one.
 - Never drop a failure, a risk, a "not done" or what waits on them to save words.
 - Plain speech: no markdown, paths, ids or code.
 - Give more only when they ask for detail, and only for that reply.
