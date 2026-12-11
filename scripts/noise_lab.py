@@ -225,6 +225,7 @@ class Lab:
             self.profile = noise.profile_of(sound[:MOST_ROOM])
         except ValueError as error:
             return str(error)
+        self.folder.mkdir(parents=True, exist_ok=True)
         np.save(self.folder / noise.PROFILE, self.profile)
         self.rebuild()
         return ""

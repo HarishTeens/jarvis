@@ -9,6 +9,12 @@ import pytest
 from jarvis.workspace import noise
 
 RATE = noise.RATE
+SHIPPED = noise.SHIPPED
+
+
+@pytest.fixture(autouse=True)
+def nothing_shipped(tmp_path_factory, monkeypatch):
+    monkeypatch.setattr(noise, "SHIPPED", tmp_path_factory.mktemp("shipped"))
 
 
 def tone(hz: float, seconds: float = 1.0, level: float = 0.3) -> np.ndarray:
@@ -89,6 +95,15 @@ def test_the_voice_has_no_filter_unless_one_is_saved_and_can_run(tmp_path: Path)
     assert noise.live(tmp_path) is None
     noise.Settings("highpass").save(tmp_path)
     assert isinstance(noise.live(tmp_path), noise.LiveFilter)
+
+
+def test_a_computer_with_nothing_saved_uses_what_the_repository_holds(tmp_path, monkeypatch):
+    monkeypatch.setattr(noise, "SHIPPED", SHIPPED)
+    assert noise.Settings.load(tmp_path).filter == "learned"
+    assert noise.saved_profile(tmp_path) is not None
+    assert isinstance(noise.live(tmp_path), noise.LiveFilter)
+    noise.Settings("none").save(tmp_path)  # its own choice counts first
+    assert noise.live(tmp_path) is None
 
 
 def test_the_live_filter_works_on_bytes_and_leaves_the_sound_when_it_fails():

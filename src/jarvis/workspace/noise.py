@@ -1,7 +1,7 @@
 """Noise filters for the microphone, such as a fan: audio goes through one of them before the
 speech detector and before Whisper hear it. The page `scripts/noise_lab.py` compares them on
 the live microphone, and saves the choice in `noise-filter.json`, which the voice reads when
-it starts.
+it starts. A computer with no choice of its own uses the one in `room/` beside this file.
 
 Every filter is a stream: it takes chunks of any length and gives back as many samples, a
 little late, so a filter can be swapped in the middle of a call. All work on 16 kHz mono
@@ -24,6 +24,7 @@ from pipecat.frames.frames import FilterControlFrame, FilterEnableFrame
 RATE = 16_000
 FILE = "noise-filter.json"
 PROFILE = "noise-profile.npy"
+SHIPPED = Path(__file__).parent / "room"  # the choice and the room profile kept in the repository
 
 
 class Filter(Protocol):
@@ -246,6 +247,11 @@ def profile_of(sound: np.ndarray) -> np.ndarray:
     return power.mean(axis=0)
 
 
+def _own_or_shipped(folder: Path, name: str) -> Path:
+    own = folder / name
+    return own if own.exists() else SHIPPED / name
+
+
 @dataclass
 class Settings:
     """What the voice uses: a filter, and how readily the speech detector says it hears
@@ -259,7 +265,7 @@ class Settings:
     @classmethod
     def load(cls, folder: Path) -> Settings:
         try:
-            held = json.loads((folder / FILE).read_text(encoding="utf-8"))
+            held = json.loads(_own_or_shipped(folder, FILE).read_text(encoding="utf-8"))
             chosen = str(held.get("filter", "none"))
             return cls(
                 filter=chosen if chosen in KINDS else "none",
@@ -287,7 +293,7 @@ class Settings:
 
 def saved_profile(folder: Path) -> np.ndarray | None:
     try:
-        held = np.load(folder / PROFILE)
+        held = np.load(_own_or_shipped(folder, PROFILE))
         return held if held.shape == (Gate.N // 2 + 1,) else None
     except (OSError, ValueError):
         return None
