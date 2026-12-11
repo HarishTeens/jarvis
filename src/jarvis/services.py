@@ -223,13 +223,20 @@ def context(service: Service, *, window: int | None = None) -> LLMAssistantAggre
 
 
 def turn(
-    pause: float = VAD_STOP_SECS, analyzer: LocalSmartTurnAnalyzerV3 | None = None
+    pause: float = VAD_STOP_SECS,
+    analyzer: LocalSmartTurnAnalyzerV3 | None = None,
+    confidence: float | None = None,
+    min_volume: float | None = None,
 ) -> LLMUserAggregatorParams:
     """Silero finds speech, and smart-turn decides on the device when the operator is done.
-    It is asked only after a silence of `pause` seconds."""
+    It is asked only after a silence of `pause` seconds. `confidence` and `min_volume` set how
+    readily Silero hears speech; unset, Silero's own."""
+    heard = {
+        k: v for k, v in (("confidence", confidence), ("min_volume", min_volume)) if v is not None
+    }
     stop = TurnAnalyzerUserTurnStopStrategy(turn_analyzer=analyzer or LocalSmartTurnAnalyzerV3())
     return LLMUserAggregatorParams(
-        vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=pause)),
+        vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=pause, **heard)),
         user_turn_strategies=UserTurnStrategies(stop=[stop]),
         empty_user_turn=EmptyUserTurnConfig(interrupted_prompt=SPOKE_OVER),
     )

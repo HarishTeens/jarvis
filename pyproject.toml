@@ -24,6 +24,7 @@ mlx = ["pipecat-ai[mlx-whisper]==1.13.0"]  # Whisper on the GPU of Apple silicon
 kokoro = ["pipecat-ai[kokoro]==1.13.0"]
 piper = ["pipecat-ai[piper]==1.13.0"]
 pocket = ["pipecat-ai[pocket-tts]==1.13.0"]
+denoise = ["pyrnnoise>=0.4.6"]  # RNNoise, one of the filters of scripts/noise_lab.py
 voicematch = ["sherpa-onnx==2.0.3"]  # the test of telling the operator's voice from others
 
 [tool.uv]

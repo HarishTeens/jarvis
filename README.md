@@ -85,6 +85,7 @@ On Apple silicon, the GPU speech model is used once it is on disk; `uv run scrip
 | See what does not work as speech | A scratchpad for tables, code, diagrams and drawings. |
 | Choose your microphone and speaker | **Audio** in the left panel, with a level meter and tests. |
 | Check how well it hears you | `uv run scripts/calibrate_voice.py`: 8 lines to read aloud. |
+| Try noise filters (a fan) | `uv run --no-sync python scripts/noise_lab.py`: unmute, see which filters make the speech detector listen and what Whisper makes of each, and save one for Jarvis. |
 
 Workers start in Claude Code's auto mode, which decides many actions without asking you. Requests it does not decide appear as cards that you approve by clicking. Calls that your allow rules cover run with no card. Speech recognition and the voice run on this computer; what you say reaches Claude as text. Jarvis and the sessions use your Claude Code allowance, progress updates included. What works and what is still missing is in the [spec](docs/specs/jarvis.md).
 

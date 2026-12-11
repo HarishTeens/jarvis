@@ -38,7 +38,7 @@ from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
 from pipecat.workers.runner import WorkerRunner
 
 from .. import engines, services, settings
-from . import dictation, muting, speaker
+from . import dictation, muting, noise, speaker
 from . import stt as recognition
 from .cliplog import ClipLog, Recorder
 from .hub import Hub
@@ -269,7 +269,11 @@ class Voice:
         try:
             transport = SmallWebRTCTransport(
                 webrtc_connection=connection,
-                params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
+                params=TransportParams(
+                    audio_in_enabled=True,
+                    audio_out_enabled=True,
+                    audio_in_filter=noise.live(settings.CONFIG_DIR),
+                ),
             )
             words = self._agent.vocabulary
             stt = await asyncio.to_thread(recognition.create, service("stt", env), env, words.hint)
@@ -282,7 +286,8 @@ class Voice:
             tts = await asyncio.to_thread(services.tts, service("tts", env), speed=1.0)
             context = LLMContext()
             analyzer = LoggedTurn(params=SmartTurnParams(stop_secs=FALLBACK_SECONDS))
-            turns = services.turn(PAUSE_SECONDS, analyzer)
+            hearing = noise.Settings.load(settings.CONFIG_DIR)
+            turns = services.turn(PAUSE_SECONDS, analyzer, hearing.confidence, hearing.min_volume)
             user, _ = LLMContextAggregatorPair(context, user_params=turns)
             timing = Timing()
 
