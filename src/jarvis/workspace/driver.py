@@ -8,7 +8,7 @@ import json
 import shutil
 import subprocess
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from claude_agent_sdk import (
@@ -20,6 +20,8 @@ from claude_agent_sdk import (
     ResultMessage,
     SystemMessage,
     UserMessage,
+    create_sdk_mcp_server,
+    tool,
 )
 from claude_agent_sdk.types import StreamEvent, TextBlock, ToolResultBlock, ToolUseBlock
 
@@ -34,6 +36,18 @@ OnEvent = Callable[[Event], Awaitable[None]]
 Ask = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
 
 
+# a tool the app gives a session: name, description, input schema, and what it does
+WorkerTool = tuple[str, str, dict[str, Any], Callable[[dict[str, Any]], Awaitable[str]]]
+WORKER_SERVER = "jarvis"
+WORKER_NOTE = (
+    "You run inside Jarvis, a workspace for Claude Code sessions. Claude Code's /rename and "
+    "Artifact tools do not exist here. To rename this session, call rename_this_session. To "
+    "make a page, diagram or document the operator can look at beside the chats, call "
+    "create_artifact, and update_artifact to change it. They never need a file, a command "
+    "or a permission."
+)
+
+
 @dataclass
 class Opening:
     cwd: str
@@ -41,6 +55,7 @@ class Opening:
     resume: str | None = None
     fork: bool = False
     model: str | None = None  # the operator's choice for this session
+    tools: list[WorkerTool] = field(default_factory=list)  # the app's own, for this session
 
 
 class Connection(Protocol):
@@ -249,7 +264,8 @@ class SdkDriver:
                 include_partial_messages=True,
                 max_buffer_size=LINE_BYTES,
                 extra_args={"replay-user-messages": None},  # says when a message is read
-                system_prompt={"type": "preset", "preset": "claude_code"},
+                system_prompt={"type": "preset", "preset": "claude_code", "append": WORKER_NOTE},
+                **self._app_tools(opening.tools),
                 env={"JARVIS_LINK": "0"},
             )
         )
@@ -257,6 +273,29 @@ class SdkDriver:
         info = await client.get_server_info()
         self._offered = (info or {}).get("models") or self._offered
         return SdkConnection(client, on_event, self.model)
+
+    @staticmethod
+    def _app_tools(tools: list[WorkerTool]) -> dict[str, Any]:
+        """The options that give a session the app's tools, as one in-process MCP server."""
+        if not tools:
+            return {}
+
+        def build(spec: WorkerTool) -> Any:
+            name, description, schema, handler = spec
+
+            async def run(args: dict[str, Any]) -> dict[str, Any]:
+                try:
+                    return {"content": [{"type": "text", "text": await handler(args)}]}
+                except Exception as error:  # the session must hear why a tool failed
+                    return {"content": [{"type": "text", "text": str(error)}], "is_error": True}
+
+            return tool(name, description, schema)(run)
+
+        server = create_sdk_mcp_server(WORKER_SERVER, tools=[build(each) for each in tools])
+        return {
+            "mcp_servers": {WORKER_SERVER: server | {"alwaysLoad": True}},
+            "allowed_tools": [f"mcp__{WORKER_SERVER}__{each[0]}" for each in tools],
+        }
 
     async def models(self) -> list[dict[str, Any]]:
         if not self._offered:  # no worker has run yet: ask a client that sends nothing

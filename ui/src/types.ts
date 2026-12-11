@@ -73,6 +73,8 @@ export type ScratchVersion = { kind: 'markdown' | 'mermaid' | 'html' | 'svg' | '
 
 export type ScratchItem = { id: string; versions: ScratchVersion[] }
 
+export type Relay = { id: string; from: string; to: string } // waiting: when `from` is done
+
 export type AgentAsk = { request_id: string; tool: string; input: string }
 
 export type ClipLog = { on: boolean; days: number; most_bytes: number }
@@ -80,10 +82,11 @@ export type ClipLog = { on: boolean; days: number; most_bytes: number }
 export type ServerEvent =
   | { type: 'agent_muted'; muted: boolean }
   | { type: 'agent_bunch'; held: number | null }
+  | { type: 'agent_relays'; relays: Relay[] }
   | { type: 'agent_asks'; asks: AgentAsk[] }
   | ({ type: 'clips_status' } & ClipLog)
   | { type: 'screen_wanted' }
-  | { type: 'snapshot'; tabs: Tab[]; agent: { log: AgentLine[]; busy: boolean; muted?: boolean; asks?: AgentAsk[]; bunch?: number | null }; scratch: ScratchItem[] }
+  | { type: 'snapshot'; tabs: Tab[]; agent: { log: AgentLine[]; busy: boolean; muted?: boolean; asks?: AgentAsk[]; bunch?: number | null; relays?: Relay[] }; scratch: ScratchItem[] }
   | { type: 'scratch'; items: ScratchItem[]; current: string; show: boolean }
   | { type: 'agent_line'; line: AgentLine }
   | { type: 'agent_busy'; busy: boolean }

@@ -172,3 +172,4 @@ header { gap: 12px; } header span { min-width: 0; overflow: hidden; white-space:
 .said time { margin-left: 8px; font-size: 10px; color: var(--dim); white-space: nowrap; }
 .said .day { margin: 10px 0 4px; font-size: 11px; font-weight: 500; text-align: center; color: var(--dim); }
 .said p.agent { display: block; } /* the panel around the chat has the same class name */
+.relay { display: flex; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font-size: 12px; flex-shrink: 0; } .relay span { flex: 1; }

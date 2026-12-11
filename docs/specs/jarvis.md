@@ -247,6 +247,22 @@ A command or agent the turn waits for (`task_started` with `is_backgrounded` fal
 moved to the background, with Claude Code's `background_tasks` control request. The SDK has
 no method for it, so the app sends the request through the SDK's internal query object.
 
+Each session also gets four tools of the app, as an in-process MCP server named `jarvis`
+(`rename_this_session`, `create_artifact`, `update_artifact`, `list_artifacts`), allowed
+without a prompt, since Claude Code's `/rename` is an interface command and its Artifact
+tools are not there. An artifact is a scratchpad item that records the session that made it;
+a session can change only its own, and nothing moves on screen. The system prompt of a
+session says so. A folder that Claude Code lists as not trusted opens all the same, with a
+one-time warning that its project's saved permission rules are ignored.
+
+`relay_result(from, to, utterance_ids, message)` is a standing instruction: when `from` ends
+a turn, the server sends `to` the message and `from`'s final answer (at most 20,000
+characters) in marks with a random name, flagged as another session's output. The message
+passes the same checks as `send`, and the agent takes no part when it fires: session output
+can only be quoted, never be taken as an order by Jarvis. It runs once, at most 5 wait, and
+it is dropped if `from` fails or is stopped, or a tab of the pair closes. The agent is told
+what was done in the event of that session.
+
 A message sent to a session during its turn is shown as queued. Each message goes with a
 UUID, and Claude Code (`replay-user-messages`) gives it back when Claude reads it. **Send
 now** interrupts the turn; Claude Code keeps what is queued and starts on it at once. A

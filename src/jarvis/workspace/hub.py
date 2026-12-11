@@ -15,7 +15,7 @@ from typing import Any
 from loguru import logger
 
 from . import history
-from .driver import Connection, Driver, Event, Images, Opening
+from .driver import Connection, Driver, Event, Images, Opening, WorkerTool
 
 TITLE_CHARS = 80  # a tab shows a short name
 MAX_WORKERS = 4
@@ -101,6 +101,7 @@ class Hub:
         driver: Driver,
         *,
         trusted: Callable[[Path], bool],
+        declined: Callable[[Path], bool] = lambda folder: False,
         own: Path,
         max_workers: int = MAX_WORKERS,
         models: Path | None = None,  # where each session's model is kept between runs
@@ -108,9 +109,13 @@ class Hub:
         attachments: Path | None = None,  # where files sent with a message are saved
     ) -> None:
         self.attachments = attachments
+        # the app's own tools for a session, given its id; the orchestrator sets this
+        self.worker_tools: Callable[[str], list[WorkerTool]] | None = None
         self.driver = driver
         self.tabs: dict[str, Tab] = {}
         self._trusted = trusted
+        self._declined = declined
+        self._told: set[str] = set()  # the folders the operator was told about
         self._own_file = own
         self._models_file = models
         self._tabs_file = open_tabs
@@ -440,6 +445,7 @@ class Hub:
                         "continue in a copy."
                     )
                 self._check_trust(Path(tab.cwd))
+                await self._warn_declined(tab)
                 started = time.monotonic()
                 await self._connect(tab, resume=resume)
                 logger.info(
@@ -589,6 +595,23 @@ class Hub:
 
     # workers
 
+    async def _warn_declined(self, tab: Tab) -> None:
+        """A folder that is listed as not trusted opens, but Claude Code then ignores its
+        saved permission rules, and asks about what they allowed. Said once for a folder."""
+        if tab.cwd in self._told or not self._declined(Path(tab.cwd)):
+            return
+        self._told.add(tab.cwd)
+        await self._emit(
+            {
+                "type": "error",
+                "text": (
+                    f"Claude Code lists {tab.cwd} as not trusted, so it ignores that project's "
+                    "saved permission rules and asks about more. Run `claude` in that folder "
+                    "once and accept the prompt."
+                ),
+            }
+        )
+
     def _check_trust(self, folder: Path) -> None:
         # the SDK shows no trust dialog, so the app must not enter an untrusted folder
         if not self._trusted(folder):
@@ -613,6 +636,7 @@ class Hub:
                 resume=resume,
                 fork=fork,
                 model=tab.model or None,
+                tools=self.worker_tools(tab.id) if self.worker_tools else [],
             )
             tab.connection = await self.driver.open(opening, on_event, ask)
             tab.readonly = False

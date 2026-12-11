@@ -99,6 +99,19 @@ def trusted(folder: Path) -> bool:
     )
 
 
+def declined(folder: Path) -> bool:
+    """True when Claude Code lists this very folder as not trusted. Then it ignores the
+    permission rules of the project, even if a folder above is trusted and the app can
+    open it."""
+    home = os.environ.get("CLAUDE_CONFIG_DIR")
+    config = Path(home) / ".claude.json" if home else Path.home() / ".claude.json"
+    try:
+        projects = json.loads(config.read_text(encoding="utf-8")).get("projects", {})
+    except (OSError, ValueError, AttributeError):
+        return False
+    return projects.get(str(folder.resolve()), {}).get("hasTrustDialogAccepted") is False
+
+
 def _folders(roots: Iterable[Path]) -> list[Path]:
     found: dict[Path, None] = {}
     for root in roots:

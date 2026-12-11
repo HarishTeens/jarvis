@@ -153,6 +153,8 @@ async def command(hub: Hub, agent: Orchestrator, data: dict[str, Any], reply: An
             await agent.finish_bunch()
         case "agent_bunch_discard":
             await agent.discard_bunch()
+        case "agent_relay_cancel":
+            await agent.drop_relay(str(data["id"]))
         case "agent_unmute":
             await agent.set_muted(False)
         case "interrupt":
@@ -304,6 +306,7 @@ def create(
             tabs = [t.full() for t in hub.tabs.values()]
             state = {"log": agent.log, "busy": agent.busy, "muted": agent.muted}
             state["asks"], state["bunch"] = agent.asks, agent.bunch
+            state["relays"] = agent.relays
             pad = agent.scratch.items
             await reply({"type": "snapshot", "tabs": tabs, "agent": state, "scratch": pad})
             if clips is not None:
@@ -334,6 +337,7 @@ def serve() -> None:
     hub = Hub(
         SdkDriver(model=os.environ.get("JARVIS_WORKSPACE_MODEL") or None),
         trusted=terminal.trusted,
+        declined=terminal.declined,
         own=settings.CONFIG_DIR / "workspace-sessions.json",
         models=settings.CONFIG_DIR / "workspace-models.json",
         open_tabs=settings.CONFIG_DIR / "workspace-tabs.json",

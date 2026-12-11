@@ -1,4 +1,4 @@
-import type { Activity, AgentAsk, ClipLog, ScratchItem, AgentLine, CanvasEvent, Message, Row, ServerEvent, Tab } from './types'
+import type { Activity, AgentAsk, Relay, ClipLog, ScratchItem, AgentLine, CanvasEvent, Message, Row, ServerEvent, Tab } from './types'
 
 export type State = {
   tabs: Tab[]
@@ -7,7 +7,7 @@ export type State = {
   listKey: string
   turns: number // finished turns, so the session list knows when to reload
   errors: string[]
-  agent: { log: AgentLine[]; busy: boolean; muted?: boolean; asks?: AgentAsk[]; bunch?: number | null }
+  agent: { log: AgentLine[]; busy: boolean; muted?: boolean; asks?: AgentAsk[]; bunch?: number | null; relays?: Relay[] }
   activity: Activity // who talks, while voice is on
   canvasShown: number // counts the agent's requests to show the canvas
   scratch: { items: ScratchItem[]; current: string; shown: number; fresh: boolean } // fresh: not yet looked at
@@ -82,6 +82,8 @@ export function reduce(state: State, action: Action): State {
       return { ...state, clips: { on: action.on, days: action.days, most_bytes: action.most_bytes } }
     case 'agent_asks':
       return { ...state, agent: { ...state.agent, asks: action.asks } }
+    case 'agent_relays':
+      return { ...state, agent: { ...state.agent, relays: action.relays } }
     case 'agent_bunch':
       return { ...state, agent: { ...state.agent, bunch: action.held } }
     case 'agent_muted':

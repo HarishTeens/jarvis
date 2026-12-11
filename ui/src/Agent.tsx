@@ -135,6 +135,14 @@ export function Agent(props: Props) {
           ))}
         </div>
       )}
+      {agent.relays?.map(r => (
+        <div key={r.id} className="relay" role="status">
+          <span>
+            Waiting for <b>{r.from}</b>, then its result goes to <b>{r.to}</b>.
+          </span>
+          <button onClick={() => send({ type: 'agent_relay_cancel', id: r.id })}>Cancel</button>
+        </div>
+      ))}
       {typeof agent.bunch === 'number' && (
         <div className="bunch" role="status">
           <span>

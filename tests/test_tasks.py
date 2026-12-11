@@ -133,3 +133,42 @@ async def test_the_request_claude_code_gets():
         data={"task_id": "b", "tool_use_id": "t", "is_backgrounded": False},
     )
     assert drivers.events(started)[0]["foreground"] is True
+
+
+async def test_a_folder_listed_as_not_trusted_is_said_once(tmp_path):
+    said = []
+    hub, _driver = make(tmp_path, declined=lambda folder: True)
+
+    async def listen(event):
+        said.append(event)
+
+    hub.listen(listen)
+    tab = await hub.new(str(tmp_path))
+    await hub.send(tab.id, "first")
+    await hub.send(tab.id, "second")
+    warnings = [e["text"] for e in said if e["type"] == "error"]
+    assert len(warnings) == 1 and "not trusted" in warnings[0] and str(tmp_path) in warnings[0]
+
+
+def test_only_a_folder_that_says_so_itself_is_declined(tmp_path, monkeypatch):
+    import json
+
+    from jarvis import terminal
+
+    folder, parent = tmp_path / "a" / "b", tmp_path / "a"
+    folder.mkdir(parents=True)
+    (tmp_path / ".claude.json").write_text(
+        json.dumps(
+            {
+                "projects": {
+                    str(parent.resolve()): {"hasTrustDialogAccepted": True},
+                    str(folder.resolve()): {"hasTrustDialogAccepted": False},
+                }
+            }
+        )
+    )
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    assert terminal.trusted(folder) and terminal.declined(folder)  # the app opens it anyway
+    assert not terminal.declined(parent) and not terminal.declined(tmp_path / "other")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "none"))
+    assert not terminal.declined(folder)

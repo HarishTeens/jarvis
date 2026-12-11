@@ -34,6 +34,18 @@ class Scratch:
         latest = found["versions"][-1] if found else {}
         return str(latest.get("source", "")) if latest.get("kind") == TABLE else ""
 
+    def owned(self, session_id: str) -> list[dict[str, Any]]:
+        """The items a session made, as {id, title, kind}."""
+        return [
+            {
+                "id": item["id"],
+                "title": item["versions"][-1]["title"],
+                "kind": item["versions"][-1]["kind"],
+            }
+            for item in self.items
+            if item["versions"][-1].get("owner") == session_id
+        ]
+
     async def replace_table(self, item: str, content: str) -> None:
         """A table as it is after a save. Its old content is not kept."""
         found = next((each for each in self.items if each["id"] == item), None)
@@ -55,6 +67,7 @@ class Scratch:
         item: str = "",
         front: bool = False,
         source: str = "",
+        owner: str = "",
     ) -> str:
         """Adds an item, or gives an item new content. With front, the GUI opens it."""
         if kind not in KINDS and kind != TABLE:
@@ -76,6 +89,7 @@ class Scratch:
         found["versions"].append(
             {"kind": kind, "content": content, "title": title, "at": time.time()}
             | ({"source": source} if source else {})
+            | ({"owner": owner} if owner else {})  # the session that made it
         )
         del found["versions"][:-KEPT_VERSIONS]
         self.items.append(found)
