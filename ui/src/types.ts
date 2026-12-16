@@ -91,6 +91,7 @@ export type ServerEvent =
   | { type: 'agent_line'; line: AgentLine }
   | { type: 'agent_busy'; busy: boolean }
   | { type: 'voice'; activity: Activity }
+  | { type: 'caption'; text: string } // what the operator is saying now, before it is a message
   | { type: 'show_canvas' }
   | CanvasEvent
   | { type: 'tab'; tab: Tab }

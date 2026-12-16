@@ -15,14 +15,14 @@ const VOICE: Record<Exclude<Activity, 'off'>, string> = {
   speaking: 'Speaking. Talk over it to interrupt.',
 }
 
-type Props = { agent: State['agent']; activity: Activity; send: Send; online: boolean; clips: State['clips'] }
+type Props = { agent: State['agent']; activity: Activity; caption: string; send: Send; online: boolean; clips: State['clips'] }
 
 /** The top half of the left pane: the voice agent, typed to until voice exists. */
 export function Agent(props: Props) {
   const { agent, send, online } = props
   const [text, setText] = useState('')
   const log = useRef<HTMLDivElement>(null)
-  const talked = agent.log.length > 0
+  const talked = agent.log.length > 0 || props.caption !== ''
   const audio = useAudioSettings()
   const voice = useVoice(audio)
   const [settingAudio, setSettingAudio] = useState(false)
@@ -61,7 +61,7 @@ export function Agent(props: Props) {
   // also when the Audio panel closes: the chat is made anew then, and would start at its top
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight
-  }, [agent, settingAudio])
+  }, [agent, settingAudio, props.caption])
 
   return (
     <div className={talked || settingAudio ? 'agent talked' : 'agent'}>
@@ -133,6 +133,11 @@ export function Agent(props: Props) {
               </p>
             </Fragment>
           ))}
+          {props.caption && (
+            <p className="operator caption" aria-hidden="true">
+              {props.caption}…
+            </p>
+          )}
         </div>
       )}
       {agent.relays?.map(r => (

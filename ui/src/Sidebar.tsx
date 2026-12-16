@@ -18,6 +18,7 @@ export function Sidebar(props: Props) {
       <Agent
         agent={props.state.agent}
         activity={props.state.activity}
+        caption={props.state.caption}
         send={props.send}
         online={props.online}
         clips={props.state.clips}

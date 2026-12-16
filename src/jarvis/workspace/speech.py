@@ -4,10 +4,11 @@ they talk over it. A line's tab comes forward as the line starts."""
 from __future__ import annotations
 
 import asyncio
+import random
 import re
 import time
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 START_SECONDS = 8.0  # a line that has not started by now will not
@@ -44,6 +45,102 @@ def pronounced(text: str) -> str:
     request is spelled out. Only in capitals: "Mr. Smith" stays. Commit hashes are left out."""
     text = re.sub(r"\bMR(?:['\u2019]?s)?\b", lambda m: "M R" if m[0] == "MR" else "M R's", text)
     return unhashed(text)
+
+
+# what a person says before they start: "okay, checking". Only for what looks like a request:
+# the model, which takes seconds, decides what is not one
+LOOKUP = frozenset(
+    [
+        "what",
+        "what's",
+        "whats",
+        "which",
+        "where",
+        "when",
+        "who",
+        "why",
+        "how",
+        "is",
+        "are",
+        "was",
+        "were",
+        "did",
+        "does",
+        "do",
+        "has",
+        "have",
+        "check",
+        "show",
+        "list",
+        "find",
+        "look",
+        "see",
+        "read",
+        "summarize",
+        "summarise",
+        "status",
+        "any",
+    ]
+)
+ACTION = frozenset(
+    [
+        "run",
+        "start",
+        "open",
+        "send",
+        "ask",
+        "tell",
+        "make",
+        "create",
+        "fix",
+        "update",
+        "add",
+        "remove",
+        "delete",
+        "close",
+        "stop",
+        "cancel",
+        "retry",
+        "restart",
+        "commit",
+        "push",
+        "pull",
+        "merge",
+        "deploy",
+        "write",
+        "build",
+        "test",
+        "give",
+        "switch",
+        "pause",
+        "resume",
+        "rename",
+        "can",
+        "could",
+        "would",
+        "will",
+    ]
+)
+OPENERS = frozenset(["hey", "hi", "okay", "ok", "jarvis", "please", "so", "and", "now"])
+CHECKING = ("Okay, checking.", "Checking.", "Let me check.", "One sec, checking.", "Looking.")
+DOING = ("Okay.", "On it.", "Sure.", "Got it.", "Okay, on it.")
+SHORTEST_REQUEST = 3  # words: "yes", "the second one" and "stop" are answered at once
+
+
+def acknowledgment(
+    text: str, last: str = "", pick: Callable[[Sequence[str]], str] | None = None
+) -> str:
+    """A few words to say at once for a request, before the model has thought: "Okay,
+    checking." Empty for what does not look like one, so singing and answers get none. It
+    differs from `last`, and is too short to be taken for an echo of the voice."""
+    got = words(text)
+    while got and got[0] in OPENERS:
+        got = got[1:]
+    if len(got) < SHORTEST_REQUEST:
+        return ""
+    pool = CHECKING if got[0] in LOOKUP else DOING if got[0] in ACTION else ()
+    options = [line for line in pool if line != last]
+    return (pick or random.choice)(options) if options else ""
 
 
 @dataclass
@@ -90,6 +187,8 @@ class Speech:
         self._line = ""  # the text that was last given to the voice
         self._sounds: deque[Sound] = deque(maxlen=12)
         self._onset: float | None = None  # when the operator's turn began
+        self.acknowledges = True  # says "okay, checking" at once for a request
+        self._acknowledged = ""
         self._task: asyncio.Task[None] | None = None
 
     def say(self, text: str, tab: str = "", epoch: int | None = None, reply: bool = False) -> bool:
@@ -111,6 +210,19 @@ class Speech:
             self._ended.set()
             if self.cut:
                 await self.cut()
+
+    def acknowledge(self, request: str) -> None:
+        """Says a short acknowledgment of the operator's request, right away. Call it after
+        `took_message`, so that it is the first thing of the answer."""
+        if self.deaf or not self.acknowledges:
+            return
+        if line := acknowledgment(request, self._acknowledged):
+            self._acknowledged = line
+            self.say(line, reply=True)
+
+    def sounding(self) -> bool:
+        """True while the voice's audio plays."""
+        return bool(self._sounds) and self._sounds[-1].end is None
 
     def mic(self, muted: bool) -> None:
         """Muting is of the operator's microphone only. Jarvis speaks as before, and what

@@ -9,6 +9,7 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
+import numpy as np
 from loguru import logger
 from pipecat.audio.turn.base_turn_analyzer import EndOfTurnState
 from pipecat.audio.turn.smart_turn.base_smart_turn import SmartTurnParams
@@ -40,6 +41,7 @@ from pipecat.workers.runner import WorkerRunner
 from .. import engines, services, settings
 from . import dictation, muting, noise, speaker
 from . import stt as recognition
+from .captions import Captions
 from .cliplog import ClipLog, Recorder
 from .hub import Hub
 from .orchestrator import Orchestrator
@@ -227,7 +229,10 @@ async def deliver(
         logger.info("voice: {} of your corrections applied", corrected)
     # signs for "slash" and "dash", digits for numbers, and the ticket format
     text = dictation.written(text, [e["word"] for e in words.entries])
+    held = agent.collecting
     await agent.hear(text)
+    if speech is not None and not held and not agent.collecting:
+        speech.acknowledge(text)  # "okay, checking", before the model has thought
     if recorder is not None:
         recorder.shown(clips, text)
 
@@ -266,6 +271,7 @@ class Voice:
     async def _run(self, connection: Any, env: Mapping[str, str]) -> None:
         speech: Speech | None = None
         recorder: Recorder | None = None
+        captions: Captions | None = None
         try:
             transport = SmallWebRTCTransport(
                 webrtc_connection=connection,
@@ -283,6 +289,22 @@ class Voice:
             if self._clips is not None:  # it saves nothing while the audio log is off
                 recorder = Recorder(self._clips, self._clips_changed)
                 stt = recorder.tap(stt)
+            if env.get("JARVIS_WORKSPACE_CAPTIONS") != "off" and recognition.use_mlx(env):
+
+                def live_words(sound: np.ndarray) -> str:
+                    hint = words.hint()
+                    heard = recognition.transcribe(sound, False, hint)
+                    junk = recognition.lone_thanks(heard) or recognition.from_the_list(heard, hint)
+                    return "" if junk else heard
+
+                async def caption(text: str) -> None:
+                    await self._hub.broadcast({"type": "caption", "text": text})
+
+                def captioning() -> bool:
+                    return not self._agent.muted and not (speech and speech.sounding())
+
+                captions = Captions(caption, live_words, captioning)
+                stt = captions.tap(stt)
             tts = await asyncio.to_thread(services.tts, service("tts", env), speed=1.0)
             context = LLMContext()
             analyzer = LoggedTurn(params=SmartTurnParams(stop_secs=FALLBACK_SECONDS))
@@ -305,6 +327,7 @@ class Voice:
                 await worker.queue_frame(TTSSpeakFrame(text, append_to_context=False))
 
             speech = watcher.speech = Speech(speak, self._hub.focus)
+            speech.acknowledges = env.get("JARVIS_WORKSPACE_ACK") != "off"
 
             async def cut() -> None:
                 await watcher.push_frame(InterruptionFrame())  # the voice and the speaker only
@@ -322,7 +345,11 @@ class Voice:
                 context.set_messages([])  # the orchestrator holds the conversation
                 text = (message.content or "").strip()
                 began = speech.take_onset() if speech is not None else 0.0
-                await deliver(self._agent, speech, recorder, timing, text, began)
+                try:
+                    await deliver(self._agent, speech, recorder, timing, text, began)
+                finally:
+                    if captions is not None:  # the message is on the screen, or it was nothing
+                        await captions.reset()
 
             @transport.event_handler("on_client_connected")
             async def _on_here(transport: object, client: object) -> None:
@@ -348,6 +375,8 @@ class Voice:
         finally:
             if recorder is not None:
                 recorder.close()
+            if captions is not None:
+                await captions.close()
             await self._hub.broadcast({"type": "voice", "activity": "off"})
             if speech is not None:
                 speech.close()

@@ -21,6 +21,7 @@ aside:has(.audio) { grid-template-rows: minmax(0, 4fr) minmax(0, 1fr); }
 .toggle { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 .said { flex: 1; overflow-y: auto; min-height: 0; } .said p { margin: 4px 0; overflow-wrap: anywhere; }
 .said .operator { margin-left: auto; width: fit-content; max-width: 90%; background: var(--panel); border-radius: 8px; padding: 3px 8px; }
+.said .caption { opacity: .6; font-style: italic; } /* heard now, not yet a message */
 .said .error { color: var(--bad); } .said .status { color: var(--dim); font-size: 12px; }
 .agent form input { width: 100%; }
 .switch { display: flex; align-items: center; gap: 8px; border-radius: 20px; }

@@ -448,6 +448,7 @@ def test_whisper_gives_all_it_wrote_and_its_scores(monkeypatch):
 
 class Heard:
     muted = False
+    collecting = False
 
     def __init__(self):
         self.vocabulary = Vocabulary(None)
@@ -461,6 +462,9 @@ class Heard:
 class Echoing:
     def echo(self, text, began):
         return "all of it" if text == "I sent that on." else ""
+
+    def acknowledge(self, request):
+        pass
 
 
 @pytest.mark.parametrize(

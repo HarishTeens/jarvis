@@ -9,6 +9,7 @@ export type State = {
   errors: string[]
   agent: { log: AgentLine[]; busy: boolean; muted?: boolean; asks?: AgentAsk[]; bunch?: number | null; relays?: Relay[] }
   activity: Activity // who talks, while voice is on
+  caption: string // the words of the operator's speech as they are heard; empty when none
   canvasShown: number // counts the agent's requests to show the canvas
   scratch: { items: ScratchItem[]; current: string; shown: number; fresh: boolean } // fresh: not yet looked at
   focused: number // counts the operator's requests to see a chat, which close the canvas
@@ -16,7 +17,7 @@ export type State = {
   screenWanted: boolean // the server wants to know what is in front
 }
 
-export const initial: State = { tabs: [], active: null, sessions: null, listKey: '', turns: 0, errors: [], agent: { log: [], busy: false }, focused: 0, canvasShown: 0, scratch: { items: [], current: '', shown: 0, fresh: false }, activity: 'off', clips: null, screenWanted: false }
+export const initial: State = { tabs: [], active: null, sessions: null, listKey: '', turns: 0, errors: [], agent: { log: [], busy: false }, focused: 0, canvasShown: 0, scratch: { items: [], current: '', shown: 0, fresh: false }, activity: 'off', caption: '', clips: null, screenWanted: false }
 
 export type Action =
   | Exclude<ServerEvent, CanvasEvent>
@@ -89,9 +90,12 @@ export function reduce(state: State, action: Action): State {
     case 'agent_muted':
       return { ...state, agent: { ...state.agent, muted: action.muted } }
     case 'agent_line':
-      return { ...state, agent: { ...state.agent, log: [...state.agent.log, action.line] } }
+      // the message takes the place of the caption
+      return { ...state, caption: action.line.who === 'operator' ? '' : state.caption, agent: { ...state.agent, log: [...state.agent.log, action.line] } }
     case 'voice':
-      return { ...state, activity: action.activity }
+      return { ...state, activity: action.activity, caption: action.activity === 'off' ? '' : state.caption }
+    case 'caption':
+      return { ...state, caption: action.text }
     case 'scratch':
       return {
         ...state,
