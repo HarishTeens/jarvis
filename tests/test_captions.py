@@ -152,6 +152,10 @@ def test_a_failing_reader_or_screen_never_disturbs_the_voice():
         "hey jarvis please run the tests again",
         "can you open the deploy session",
         "start a new session in the api folder",
+        "report that I need a spoken confirmation",
+        "it's interesting to know why this is slow",
+        "run tests",
+        "stop",
     ],
 )
 def test_a_request_gets_a_few_words_at_once(said):
@@ -161,16 +165,7 @@ def test_a_request_gets_a_few_words_at_once(said):
 
 
 @pytest.mark.parametrize(
-    "said",
-    [
-        "yes",
-        "the second one",
-        "stop",
-        "la la la la la",
-        "nice weather we are having",
-        "let it go let it go",
-        "",
-    ],
+    "said", ["yes", "no, Jarvis.", "okay thank you", "la la la la la", "Jarvis", ""]
 )
 def test_what_is_no_request_gets_nothing(said):
     assert acknowledgment(said) == ""
@@ -197,7 +192,7 @@ def test_the_voice_says_it_after_a_request_and_not_when_deaf_or_switched_off():
         speech.acknowledge("run the tests in the api session")
         await asyncio.sleep(0.05)
         assert len(said) == 1
-        speech.acknowledge("yes")
+        speech.acknowledge("yes")  # an answer
         speech.deaf = True
         speech.acknowledge("run the tests again please")
         speech.deaf = False

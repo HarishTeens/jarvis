@@ -82,65 +82,52 @@ LOOKUP = frozenset(
         "any",
     ]
 )
-ACTION = frozenset(
-    [
-        "run",
-        "start",
-        "open",
-        "send",
-        "ask",
-        "tell",
-        "make",
-        "create",
-        "fix",
-        "update",
-        "add",
-        "remove",
-        "delete",
-        "close",
-        "stop",
-        "cancel",
-        "retry",
-        "restart",
-        "commit",
-        "push",
-        "pull",
-        "merge",
-        "deploy",
-        "write",
-        "build",
-        "test",
-        "give",
-        "switch",
-        "pause",
-        "resume",
-        "rename",
-        "can",
-        "could",
-        "would",
-        "will",
-    ]
+OPENERS = frozenset({"hey", "hi", "okay", "ok", "jarvis", "please", "so", "and", "now"})
+# a message of only these is an answer or a remark, not a request
+ANSWERS = frozenset(
+    {
+        "yes",
+        "yeah",
+        "yep",
+        "no",
+        "nope",
+        "sure",
+        "cool",
+        "nice",
+        "great",
+        "good",
+        "fine",
+        "thanks",
+        "thank",
+        "you",
+        "right",
+        "correct",
+        "exactly",
+        "hmm",
+        "mm",
+        "uh",
+        "um",
+    }
 )
-OPENERS = frozenset(["hey", "hi", "okay", "ok", "jarvis", "please", "so", "and", "now"])
 CHECKING = ("Okay, checking.", "Checking.", "Let me check.", "One sec, checking.", "Looking.")
 DOING = ("Okay.", "On it.", "Sure.", "Got it.", "Okay, on it.")
-SHORTEST_REQUEST = 3  # words: "yes", "the second one" and "stop" are answered at once
 
 
 def acknowledgment(
     text: str, last: str = "", pick: Callable[[Sequence[str]], str] | None = None
 ) -> str:
     """A few words to say at once for a request, before the model has thought: "Okay,
-    checking." Empty for what does not look like one, so singing and answers get none. It
-    differs from `last`, and is too short to be taken for an echo of the voice."""
+    checking." Every request gets them; an answer such as "yes" and words sung over and over
+    get none. It differs from `last`, and is too short to be taken for an echo of the voice."""
     got = words(text)
     while got and got[0] in OPENERS:
         got = got[1:]
-    if len(got) < SHORTEST_REQUEST:
+    if not got or all(word in ANSWERS | OPENERS for word in got):
         return ""
-    pool = CHECKING if got[0] in LOOKUP else DOING if got[0] in ACTION else ()
-    options = [line for line in pool if line != last]
-    return (pick or random.choice)(options) if options else ""
+    if len(got) >= 4 and len(set(got)) * 2 <= len(got):  # "la la la la"
+        return ""
+    pool = CHECKING if got[0] in LOOKUP else DOING
+    return (pick or random.choice)([line for line in pool if line != last])
 
 
 @dataclass
