@@ -40,12 +40,16 @@ Ask = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
 WorkerTool = tuple[str, str, dict[str, Any], Callable[[dict[str, Any]], Awaitable[str]]]
 WORKER_SERVER = "jarvis"
 WORKER_NOTE = (
-    "You run inside Jarvis, a workspace for Claude Code sessions. Claude Code's /rename and "
-    "Artifact tools do not exist here. To rename this session, call rename_this_session. To "
-    "make a page, diagram or document the operator can look at beside the chats, call "
-    "create_artifact, and update_artifact to change it. They never need a file, a command "
-    "or a permission."
+    "You run inside Jarvis, a workspace for Claude Code sessions. Claude Code's /rename does "
+    "not exist here: to rename this session, call rename_this_session. To make a page, diagram "
+    "or document the operator can look at beside the chats, call create_artifact, and "
+    "update_artifact to change it. They never need a file, a command or a permission. "
+    "Artifacts published on claude.ai are another thing: to read or change one, use the "
+    "claude-artifacts tools, which you find with ToolSearch."
 )
+# Claude Code leaves its claude.ai artifact tools out of a session the SDK starts unless this
+# is set
+ARTIFACT_ENV = {"CLAUDE_CODE_ARTIFACT": "1"}
 
 
 @dataclass
@@ -266,7 +270,7 @@ class SdkDriver:
                 extra_args={"replay-user-messages": None},  # says when a message is read
                 system_prompt={"type": "preset", "preset": "claude_code", "append": WORKER_NOTE},
                 **self._app_tools(opening.tools),
-                env={"JARVIS_LINK": "0"},
+                env={"JARVIS_LINK": "0"} | ARTIFACT_ENV,
             )
         )
         await client.connect()

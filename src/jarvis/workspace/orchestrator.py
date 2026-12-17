@@ -34,7 +34,7 @@ from loguru import logger
 from .. import settings, terminal
 from . import browser, bunch, files, history, relay
 from .board import SHEET, Boards
-from .driver import WorkerTool
+from .driver import ARTIFACT_ENV, WorkerTool
 from .hub import QUESTION, Hub, HubError
 from .notes import Notes
 from .notify import EVERY, LEVELS, Notify
@@ -1630,7 +1630,7 @@ class SdkBrain:
                 permission_mode="auto",
                 can_use_tool=ask,
                 hooks={"PreToolUse": [HookMatcher(hooks=[gate])]},
-                env={"JARVIS_LINK": "0"} | BASH_ENV,
+                env={"JARVIS_LINK": "0"} | BASH_ENV | ARTIFACT_ENV,
                 include_partial_messages=True,  # for the time of each request
                 # its conversation is not a session of the operator's work
                 extra_args={"no-session-persistence": None},
