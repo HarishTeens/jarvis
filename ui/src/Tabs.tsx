@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react'
 import { moved, ordered } from './tabOrder'
+import type { Target } from './dragTarget'
+import { targetAt } from './dragTarget'
 import type { Tab } from './types'
 
 const BADGE = { idle: '', working: '●', needs_you: '!', failed: '✗' }
@@ -21,12 +23,14 @@ type Drop = { id: string; after: boolean }
 type Props = {
   tabs: Tab[]
   active: string | null
-  onSelect: (id: string) => void
+  onSelect: (id: string, beside: boolean) => void // beside: Shift was held
+  inView?: string[] // sessions shown in the split
+  onAside?: (id: string, target: Target | null, dropped: boolean) => void // dragged below the bar, over a chat
   onClose: (tab: Tab) => void
 }
 
 /** The session tabs. They move by dragging, or with Alt+Shift+Left and Right. */
-export function Tabs({ tabs, active, onSelect, onClose }: Props) {
+export function Tabs({ tabs, active, onSelect, inView = [], onAside, onClose }: Props) {
   const [order, setOrder] = useState(saved)
   const [dragged, setDragged] = useState('')
   const [drop, setDrop] = useState<Drop | null>(null)
@@ -46,6 +50,7 @@ export function Tabs({ tabs, active, onSelect, onClose }: Props) {
   const swallow = useRef(false) // the click that ends a drag selects nothing
 
   const done = () => {
+    if (press.current?.moving) onAside?.(press.current.id, null, false)
     press.current = null
     setDragged('')
     setDrop(null)
@@ -67,6 +72,12 @@ export function Tabs({ tabs, active, onSelect, onClose }: Props) {
     const bar = event.currentTarget.closest('nav')
     if (!bar) return
     const box = bar.getBoundingClientRect()
+    if (event.clientY > box.bottom && onAside) {
+      setDrop(null) // below the bar the tab is meant for a chat, not for another place in the bar
+      onAside(held.id, targetAt(event.clientX, event.clientY), false)
+      return
+    }
+    onAside?.(held.id, null, false)
     if (event.clientX < box.left + EDGE) bar.scrollLeft -= 16
     if (event.clientX > box.right - EDGE) bar.scrollLeft += 16
     setDrop(place(bar, event.clientX))
@@ -76,8 +87,13 @@ export function Tabs({ tabs, active, onSelect, onClose }: Props) {
     const bar = event.currentTarget.closest('nav')
     if (held?.moving && bar) {
       swallow.current = true
-      const to = place(bar, event.clientX)
-      if (to) move(held.id, to.id, to.after)
+      if (event.clientY > bar.getBoundingClientRect().bottom && onAside) {
+        onAside(held.id, targetAt(event.clientX, event.clientY), true)
+      } else {
+        onAside?.(held.id, null, false)
+        const to = place(bar, event.clientX)
+        if (to) move(held.id, to.id, to.after)
+      }
     }
     done()
   }
@@ -90,6 +106,7 @@ export function Tabs({ tabs, active, onSelect, onClose }: Props) {
           className={[
             'tab',
             tab.id === active ? 'on' : '',
+            tab.id !== active && inView.includes(tab.id) ? 'in-view' : '',
             tab.state,
             tab.id === dragged ? 'dragged' : '',
             drop?.id === tab.id ? (drop.after ? 'drop-after' : 'drop-before') : '',
@@ -99,7 +116,7 @@ export function Tabs({ tabs, active, onSelect, onClose }: Props) {
           <button
             onClick={event => {
               // a key press gives a click with no count, and always selects
-              if (!swallow.current || event.detail === 0) onSelect(tab.id)
+              if (!swallow.current || event.detail === 0) onSelect(tab.id, event.shiftKey)
               swallow.current = false
             }}
             onPointerDown={event => {
@@ -124,7 +141,7 @@ export function Tabs({ tabs, active, onSelect, onClose }: Props) {
               if (neighbour) move(tab.id, neighbour.id, step > 0)
             }}
             aria-keyshortcuts="Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"
-            title={`${tab.title}\n${tab.cwd}\n${tab.model ? `Model: ${tab.model}\n` : ''}Drag to move, or press Alt+Shift+Left or Right`}
+            title={`${tab.title}\n${tab.cwd}\n${tab.model ? `Model: ${tab.model}\n` : ''}Drag to move, or press Alt+Shift+Left or Right\nShift+click: open it beside the others`}
           >
             <span>{tab.title}</span> <b>{BADGE[tab.state] || (tab.unread ? '○' : '')}</b>
           </button>

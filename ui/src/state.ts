@@ -26,6 +26,7 @@ export type Action =
   | { type: 'dismiss'; index: number }
   | { type: 'scratch_select'; id: string }
   | { type: 'scratch_seen' }
+  | { type: 'seen'; ids: string[] } // sessions in view in the split: their news is read
 
 function change(state: State, id: string, edit: (tab: Tab) => Tab): State {
   return { ...state, tabs: state.tabs.map(tab => (tab.id === id ? edit(tab) : tab)) }
@@ -77,6 +78,10 @@ export function reduce(state: State, action: Action): State {
         active: action.id,
         focused: state.focused + (action.type === 'focus' && action.show ? 1 : 0),
       }
+    case 'seen': {
+      if (!state.tabs.some(t => t.unread && action.ids.includes(t.id))) return state
+      return { ...state, tabs: state.tabs.map(t => (t.unread && action.ids.includes(t.id) ? { ...t, unread: false } : t)) }
+    }
     case 'screen_wanted':
       return { ...state, screenWanted: true }
     case 'clips_status':

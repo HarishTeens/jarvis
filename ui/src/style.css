@@ -47,8 +47,9 @@ nav { display: flex; border-bottom: 1px solid var(--line); overflow-x: auto; ali
 .tab button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; }
 .tab button:first-child { flex: 1; display: flex; justify-content: center; gap: 6px; min-width: 0; align-items: center; }
 .tab button:first-child span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.tab.on button { border-color: var(--accent); } .tab.working b { color: var(--accent); } .tab.needs_you b { color: var(--warn); } .tab.failed b { color: var(--bad); }
+.tab.in-view button:first-child { border-bottom-color: var(--dim); } .tab.on button { border-color: var(--accent); } .tab.working b { color: var(--accent); } .tab.needs_you b { color: var(--warn); } .tab.failed b { color: var(--bad); }
 .tab button:first-child { user-select: none; -webkit-user-select: none; cursor: grab; } .tab.dragged button:first-child { cursor: grabbing; } .tab.dragged { opacity: 0.45; } .tab.drop-before { box-shadow: inset 3px 0 var(--accent); } .tab.drop-after { box-shadow: inset -3px 0 var(--accent); }
+.split-toggle { margin: 6px 8px 6px 0; flex-shrink: 0; align-self: center; } .split-toggle.on { border-color: var(--accent); }
 .canvas-toggle, .notes-toggle { margin: 6px 8px 6px 0; flex-shrink: 0; align-self: center; }
 .canvas-toggle { margin-left: auto; padding-left: 10px; }
 section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
@@ -174,3 +175,19 @@ header { gap: 12px; } header span { min-width: 0; overflow: hidden; white-space:
 .said .day { margin: 10px 0 4px; font-size: 11px; font-weight: 500; text-align: center; color: var(--dim); }
 .said p.agent { display: block; } /* the panel around the chat has the same class name */
 .relay { display: flex; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font-size: 12px; flex-shrink: 0; } .relay span { flex: 1; }
+
+/* the split view: sessions side by side */
+.split { flex: 1; display: flex; min-height: 0; min-width: 0; overflow-x: auto; }
+.pane { flex: 1 1 0; min-width: 300px; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+.pane:last-child { border-right: 0; }
+.pane header { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 2px solid transparent; background: var(--panel); font-size: 13px; }
+.pane.on header { border-bottom-color: var(--accent); }
+.pane header span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pane header b.working { color: var(--accent); } .pane header b.needs_you { color: var(--warn); } .pane header b.failed { color: var(--bad); }
+.pane header button { border: 0; background: none; padding: 0 6px; }
+.pane > section { min-height: 0; }
+.pane-empty { padding: 16px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; color: var(--dim); }
+
+/* where a dragged session would go */
+.drop-hint { position: fixed; z-index: 30; pointer-events: none; background: rgb(139 135 255 / 0.22); border: 2px solid var(--accent); border-radius: 6px; box-sizing: border-box; }
+.pane header { cursor: grab; user-select: none; -webkit-user-select: none; }
