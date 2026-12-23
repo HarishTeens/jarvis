@@ -1423,7 +1423,8 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
     ),
     "find_files": (
         "Finds CSV and TSV files by name, the latest changed first, in Downloads, Desktop, "
-        "Documents and the folders of open sessions. Only when the operator asks.",
+        "Documents, the folders of open sessions and the rest of the home folder; show_file "
+        "opens one from any folder. Only when the operator asks.",
         _schema(query="Words that must be in the file's path. Empty: the latest files."),
     ),
     "show_file": (

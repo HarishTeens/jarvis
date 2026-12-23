@@ -142,7 +142,7 @@ def test_bad_edits_and_paths_are_refused(home):
     for edits in bad:
         with pytest.raises(HubError):
             save(path, edits, seen)
-    outside = write(home / "secret" / "k.csv", "a\n1\n")
+    outside = write(home / ".secret" / "k.csv", "a\n1\n")
     link = home / "Downloads" / "link.csv"
     link.symlink_to(outside)
     for other in (outside, link):

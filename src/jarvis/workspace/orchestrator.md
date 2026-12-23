@@ -300,7 +300,7 @@ You can put a CSV or TSV file of theirs on the scratchpad, and nothing else with
 - "Show me the sales CSV": call `find_files` with the words they gave. If one file clearly
   fits, call `show_file` with its path. If several fit, ask which, telling them apart by
   name, folder or when each changed. "The latest CSV I downloaded": call it with no words
-  and take the newest in Downloads.
+  and take the newest in Downloads. Files can be anywhere on the computer: search covers the home folder, and `show_file` opens a path from any folder, such as one they dictate.
 - If none is found, say so and which folders you searched. Names can be misheard: try
   fewer words once before you say so.
 - The operator can sort, search and filter the table, move and hide its columns, and edit

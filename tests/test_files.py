@@ -32,34 +32,33 @@ def test_only_csv_files_under_the_allowed_folders_are_found(home):
         "Downloads/.sales.csv",
         "Downloads/sales.txt",
         "Downloads/node_modules/sales.csv",
-        "secret/sales.csv",
     ):
         write(home / hidden, "x\n")
-    outside = write(home / "secret" / "keys.csv", "k\n")
-    (home / "Downloads" / "link sales.csv").symlink_to(outside)
-    (home / "Downloads" / "linked folder").symlink_to(home / "secret")
+    elsewhere = write(home / "work" / "sales.csv", "k\n")
+    (home / "Downloads" / "link sales.csv").symlink_to(elsewhere)
     within = files.roots()
-    assert {p for p, _, _ in files.find("sales", within)} == {wanted.resolve(), deeper.resolve()}
+    assert {p for p, _, _ in files.find("sales", within)} == {
+        wanted.resolve(),
+        deeper.resolve(),
+        elsewhere.resolve(),
+    }
     assert [p.name for p, _, _ in files.find("q3 SALES", within)] == ["Q3 sales.csv"]
 
 
-def test_a_session_folder_is_searched_but_never_the_home_folder(home, tmp_path):
+def test_a_session_folder_is_searched_and_so_is_the_rest_of_home_but_not_everything(home, tmp_path):
     project = write(tmp_path / "project" / "data.csv", "a\n").parent
-    within = files.roots([str(project), str(home), str(home.parent), "/", str(home / "nope")])
-    assert project.resolve() in within and len(within) == 4
-    assert not files.allowed((home / "secret" / "keys.csv").resolve(), within)
+    within = files.roots([str(project), str(home.parent), "/", str(home / "nope")])
+    assert project.resolve() in within and home in within and Path("/") not in within
+    assert within[-1] == home
+    assert files.allowed((home / "secret" / "keys.csv").resolve(), within)
 
 
-def test_a_path_outside_is_refused_however_it_is_written(home):
+def test_hidden_or_other_files_are_refused_however_the_path_is_written(home):
     write(home / "secret" / "keys.csv", "k\nsecret\n")
     write(home / ".hidden" / "a.csv", "a\n")
     write(home / "Downloads" / "notes.txt", "a\n")
-    (home / "Downloads" / "link.csv").symlink_to(home / "secret" / "keys.csv")
     within = files.roots()
     for path in (
-        "~/secret/keys.csv",
-        "~/Downloads/../secret/keys.csv",
-        "~/Downloads/link.csv",
         "~/.hidden/a.csv",
         "~/Downloads/notes.txt",
         "/etc/passwd",

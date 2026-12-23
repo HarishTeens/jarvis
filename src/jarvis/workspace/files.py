@@ -2,8 +2,9 @@
 shown. The server reads it and hands the table to the GUI: its cells never reach the agent,
 so a file cannot tell the agent what to do, and its data stays on this computer.
 
-Only .csv and .tsv files under a few folders are reached: Downloads, Desktop, Documents
-and the folders of the open sessions. Hidden files and folders are left out."""
+Only .csv and .tsv files are reached, anywhere on this computer. Hidden files and folders
+and libraries are left out. A search starts in Downloads, Desktop, Documents and the folders
+of the open sessions, then goes through the rest of the home folder."""
 
 from __future__ import annotations
 
@@ -35,15 +36,15 @@ CELL_CHARS = 300
 
 
 def roots(folders: Iterable[str] = ()) -> list[Path]:
-    """The folders that can be searched. The home folder, or one above it, is never one:
-    a session that runs there must not open all of it."""
+    """The folders that are searched: the usual ones and the open sessions' first, then the
+    rest of the home folder."""
     home = Path.home().resolve()
     found: list[Path] = []
-    for each in [*(home / name for name in USUAL), *map(Path, folders)]:
+    for each in [*(home / name for name in USUAL), *map(Path, folders), home]:
         path = each.expanduser().resolve()
-        if path.is_dir() and path != home and path not in home.parents and path not in found:
+        if path.is_dir() and path != Path(path.anchor) and path not in found:
             found.append(path)
-    return found
+    return [r for r in found if r not in home.parents]
 
 
 def short(path: Path) -> str:
@@ -51,17 +52,12 @@ def short(path: Path) -> str:
     return f"~/{path.relative_to(home)}" if path.is_relative_to(home) else str(path)
 
 
-def allowed(path: Path, within: list[Path]) -> bool:
-    """True for a real path, with no links left in it, that may be read."""
+def allowed(path: Path, within: list[Path] | None = None) -> bool:
+    """True for a real path, with no links left in it, that may be read: a .csv or .tsv
+    file anywhere on this computer, unless it is in a hidden folder, a library or the like."""
     if path.suffix.lower() not in KINDS:
         return False
-    return any(
-        path.is_relative_to(root)
-        and not any(
-            part.startswith(".") or part in SKIPPED for part in path.relative_to(root).parts
-        )
-        for root in within
-    )
+    return not any(part.startswith(".") or part in SKIPPED for part in path.parts[1:])
 
 
 def find(query: str, within: list[Path]) -> list[tuple[Path, float, int]]:
@@ -113,10 +109,7 @@ def _load(wanted: str, within: list[Path]) -> tuple[Path, bytes]:
     except (OSError, RuntimeError, ValueError):
         raise HubError("There is no file at that path. Use a path from find_files.") from None
     if not path.is_file() or not allowed(path, within):
-        raise HubError(
-            "Only .csv and .tsv files in Downloads, Desktop, Documents or an open session's "
-            "folder can be shown."
-        )
+        raise HubError("Only .csv and .tsv files outside hidden folders can be shown.")
     try:
         if path.stat().st_size > BYTES:
             raise HubError(f"That file is larger than {BYTES // 1_000_000} MB.")
