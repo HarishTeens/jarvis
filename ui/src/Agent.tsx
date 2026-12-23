@@ -173,7 +173,18 @@ export function Agent(props: Props) {
           setText('')
         }}
       >
-        <input value={text} onChange={e => setText(e.target.value)} placeholder="What was I working on yesterday?" />
+        <textarea
+          rows={1}
+          value={text}
+          onChange={e => setText(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              e.currentTarget.form?.requestSubmit()
+            }
+          }}
+          placeholder="What was I working on yesterday?"
+        />
       </form>
     </div>
   )
